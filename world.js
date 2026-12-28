@@ -185,6 +185,8 @@ class Reel {
       if (l.between(A, B, this.key('z', a), this.key('z', b), [...cam(F[a]), this.m[a]], [...cam(F[b]), this.m[b]], s)) return this.done(a + s, tier, 1);
     }
     let best = null, far = 1e9; for (const q of l.pics.keys()) { const [nm, tier, i] = q.split('.'); if (nm !== this.name) continue; const e = Math.abs(i - a - s) + (tier === 'lo' ? .6 : 0); if (e < far) { far = e; best = q; } }   // nothing better yet: the nearest picture there is
+    // a stored picture from far away would flash up as another place: what is on the screen stays until a near one is there
+    if (best && far >= (this.drawn ? Math.abs(this.shown - a - s) : 8)) { this.late = true; return this.drawn; }
     if (best && l.still(best)) { const [, tier, i] = best.split('.'); this.done(+i, tier, 0); this.late = true; } return this.drawn;
   }
   done(i, tier, mid) { this.shown = i; this.sharp = tier !== 'lo'; this.mid = mid; this.late = false; return this.drawn = true; }
@@ -236,7 +238,10 @@ function square(stage, start) {
   const angle = () => { const h = mod(hourAt(S.hand ? S.to : view()), 24), up = (h - 7.35) / 13.55; return up >= 0 && up <= 1 ? up * Math.PI : Math.PI + mod(h - 20.9, 24) / 10.45 * Math.PI; };
   const stopOf = a => { a = mod(a, TAU); const h = .4 + mod((a <= Math.PI ? 7.35 + a / Math.PI * 13.55 : 20.9 + (a - Math.PI) / Math.PI * 10.45) - .4, 24); let i = 0; while (i < 7 && HRS[i + 1] <= h) i++; const v = i + (h - HRS[i]) / (HRS[i + 1] - HRS[i]); return Math.round((S.to - v) / 8) * 8 + v; };
   const reach = (x, y) => { const cost = a => { const [u, w] = place(a); return (u - x) ** 2 + .15 * (w - y) ** 2; }; let c = cost(f); for (let st = .05; st > .0005; st /= 2) for (const d of [st, -st]) for (let n = 0, k; n < 70 && (k = cost(f + d)) < c; n++) { c = k; f += d; } S.touched = true; S.hand = true; S.to = stopOf(f); if (calm) S.p = S.to; kick(); };
-  pad.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); take(); rng.focus({ preventScroll: true, focusVisible: false }); sun = e.pointerId; pad.setPointerCapture(sun); pad.classList.add('grab'); held = false; const [x, y] = spot(e); f = angle(); const [u, w] = place(f);
+  const onPath = (e, r = 30) => { const [x, y] = spot(e), k = 400 / arc.getBoundingClientRect().width, [u, w] = place(angle()); if (Math.hypot(x - u, y - w) < 46 * k) return true; for (let a = 0; a < TAU; a += .04) { const [c, d] = place(a); if (Math.hypot(x - c, y - d) < r * k) return true; } return false; };
+  pad.addEventListener('touchstart', e => { if (e.touches.length === 1 && e.cancelable && onPath(e.touches[0])) e.preventDefault(); }, { passive: false });
+  pad.addEventListener('touchmove', e => { if (sun !== null && e.cancelable) e.preventDefault(); }, { passive: false });
+  pad.addEventListener('pointerdown', e => { if (e.button || e.pointerType === 'touch' && !onPath(e)) return; e.preventDefault(); take(); rng.focus({ preventScroll: true, focusVisible: false }); sun = e.pointerId; pad.setPointerCapture(sun); pad.classList.add('grab'); held = false; const [x, y] = spot(e); f = angle(); const [u, w] = place(f);
     if (Math.hypot(x - u, y - w) < 34) { off = [u - x, w - y]; if (!S.hand) S.to = S.p; S.hand = true; } else { off = [0, 0]; const c = Math.acos(clamp((200 - x) / 168, -1, 1)); f = y > 104 ? TAU - c : c; reach(x, y); } });
   pad.addEventListener('pointermove', e => { if (e.pointerId !== sun) return; take(); const [x, y] = spot(e); reach(x + off[0], y + off[1]); });
   const drop = e => { if (e.pointerId !== sun) return; sun = null; held = false; pad.classList.remove('grab'); kick(); }; pad.addEventListener('pointerup', drop); pad.addEventListener('pointercancel', drop); pad.addEventListener('click', e => e.preventDefault());
@@ -252,20 +257,23 @@ function square(stage, start) {
 
 // ---------- the living rooms: three buildings, three moments, two seasons ----------
 const HOURS = { a: 9.5, b: 14.5, c: 19.5 }, ARRIVE = { levante: 10, mediodia: 14.2, poniente: 19.8 }, DUSK = 20.9;
+// between the hour by day and dusk the light passes through one more photograph, at this part of the way; Poniente is already lit by the last sun
+const EVENING = { levante: ['levante_summer_19.5', .55], mediodia: ['mediodia_summer_19.5', .6] };
 // on the home page each moment of the day has its building: the one with sun in the living room at that hour
 const SUNNY = { a: { b: 'levante', m: null, d: 'spring' }, b: { b: 'mediodia', m: 'b', d: 'winter' }, c: { b: 'poniente', m: null, d: 'spring' } }, MOMENT = { levante: 'a', mediodia: 'b', poniente: 'c' };
 function rooms(box, first, fixed) {
   const cv = $('.rm', box.closest('.stage')), P = new Pano(cv, { span: 180, lat: [-45, 35], file: k => `${L.root}img/room/${k.replace('@', '-hd')}.webp?v=${L.v}` }), S = { ...(fixed ? { b: first, m: null, d: 'spring' } : SUNNY[MOMENT[first]]), edge: 0, end: '', yaw: 0, to: 0, mix: 1, lay: [], now: null }; let raf = 0, t0 = 0, was = 0, vis = false;
   const hour = () => S.m ? HOURS[S.m] : ARRIVE[S.b], arr = () => `${S.b}_spring_${ARRIVE[S.b]}`, dusk = () => `${S.b}_spring_${DUSK}`, key = () => !S.m ? `${S.b}_spring_${ARRIVE[S.b]}` : `${S.b}_${S.d}_${HOURS[S.m]}`, lit = b => Sun.patches(b, living(b), S.d, hour()).length > 0;
   const tail = k => { const b = k.split('_')[0]; return `${b}_spring_${S.end === 'dusk' ? DUSK : ARRIVE[b]}`; };   // what the camera arrives at or leaves from
+  const way = k => { const e = S.edge, q = S.end === 'dusk' && EVENING[k.split('_')[0]]; if (!e || !S.end) return [k, k, 0]; const t = tail(k); if (!q || !P.tex.has(q[0])) return P.tex.has(t) ? [k, t, e] : [k, k, 0]; return e < q[1] ? [k, q[0], e / q[1]] : [q[0], P.tex.has(t) ? t : q[0], (e - q[1]) / (1 - q[1])]; };   // the two photographs to show now and how far between them
   const frame = () => { const A = cv.clientWidth / cv.clientHeight, C = cover(A, ...COVER.room); if (A >= 1) return C; return blend([-.71 * A, .71 * A, -.98, .44], C, S.edge); }, lim = () => 89 - Math.atan(frame()[1]) / R;
   const draw = n => {
     raf = 0; const dt = Math.min(80, n - was); was = n; S.yaw += (S.to - S.yaw) * (1 - Math.exp(-dt / 140)); const y = S.yaw * (1 - S.edge); if (Math.abs(S.to - S.yaw) < .02) S.yaw = S.to;
     // every choice is a layer that comes in over the one before, wherever the scroll is; each has its own way in and way out
     for (const q of S.lay) q.o = calm ? 1 : Math.max(q.o, Math.min(1, (n - q.t) / 1200), S.end === 'dusk' ? (S.edge - .85) / .15 : 0); const full = S.lay.findLastIndex(q => q.o === 1); if (full > 0) S.lay.splice(0, full); S.mix = S.lay.every(q => q.o === 1) ? 1 : 0;
-    P.keep = S.lay.flatMap(q => [q.k, tail(q.k)]); S.lay.forEach((q, i) => { const ek = S.edge > 0 && S.end ? tail(q.k) : '', o = i ? ease(q.o) : 1; if (ek && P.tex.has(ek) ? P.draw(P.sharp(q.k), P.sharp(ek), S.edge, y, y, frame(), o) : P.draw(P.sharp(q.k), P.sharp(q.k), 0, y, y, frame(), o)) S.drawn = true; });
-    const ek = S.edge > 0 && S.end && S.now ? tail(S.now) : ''; if (S.mix === 1 && S.now && S.now !== key()) show();
-    const idle = S.mix === 1 && S.to === S.yaw, mark = `${S.now}${S.edge}`; if (!idle) { P.stir(); S.rested = ''; } else if (S.now && S.rested !== mark) { S.rested = mark; P.rest(S.edge > .5 && ek ? ek : S.now); } if (vis && !idle) kick();
+    P.keep = S.lay.flatMap(q => [q.k, tail(q.k), EVENING[q.k.split('_')[0]]?.[0]]); S.lay.forEach((q, i) => { const [ka, kb, m] = way(q.k); if (P.draw(P.sharp(ka), P.sharp(kb), m, y, y, frame(), i ? ease(q.o) : 1)) S.drawn = true; });
+    if (S.mix === 1 && S.now && S.now !== key()) show();
+    const idle = S.mix === 1 && S.to === S.yaw, mark = `${S.now}${S.edge}`; if (!idle) { P.stir(); S.rested = ''; } else if (S.now && S.rested !== mark) { S.rested = mark; { const [ka, kb, m] = way(S.now); P.rest(m > .5 ? kb : ka); } } if (vis && !idle) kick();
   };
   const kick = () => { raf ||= requestAnimationFrame(draw); };
   const show = async () => { const k = key(); await Promise.all([P.load(k), S.now && S.edge > 0 && S.end && P.load(tail(k))]); if (k !== key() || k === S.now || S.lay.length > 2) return kick(); S.now = k; S.lay.push({ k, o: S.lay.length ? 0 : 1, t: performance.now() }); kick(); };   // with three on their way the last one waits
@@ -276,7 +284,7 @@ function rooms(box, first, fixed) {
     $('.ans', box).textContent = fill(on.length === 1 && !fixed && alt > 0 ? T.one : a, o); $('.ans2', box).textContent = fill(hs.n ? T.day : T.day0, o);
     $$('[data-m]', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === S.m));
   };
-  const set = o => { Object.assign(S, o); if (o.d && o.d !== 'spring' && !S.m) S.m = { levante: 'a', mediodia: 'b', poniente: 'c' }[S.b]; if (S.m && S.d === 'spring') S.d = S.b === 'mediodia' ? 'winter' : 'summer'; say(); if (vis) { show().then(() => { P.load(dusk()); P.load(arr()); if (S.m) P.load(`${S.b}_${S.d === 'summer' ? 'winter' : 'summer'}_${HOURS[S.m]}`); }); } };
+  const set = o => { Object.assign(S, o); if (o.d && o.d !== 'spring' && !S.m) S.m = { levante: 'a', mediodia: 'b', poniente: 'c' }[S.b]; if (S.m && S.d === 'spring') S.d = S.b === 'mediodia' ? 'winter' : 'summer'; say(); if (vis) { show().then(() => { P.load(dusk()); P.load(arr()); if (!fixed && EVENING[S.b]) P.load(EVENING[S.b][0]); if (S.m) P.load(`${S.b}_${S.d === 'summer' ? 'winter' : 'summer'}_${HOURS[S.m]}`); }); } };
   $$('[data-m]', box).forEach(b => b.onclick = () => set(fixed ? { m: b.dataset.m } : SUNNY[b.dataset.m]));
   drag(box, d => { const f = frame(); S.to = clamp(S.to - d * (f[1] - f[0]) / cv.clientWidth / R, -lim(), lim()); S.yaw = S.to; kick(); }, v => { S.to = clamp(S.to - v * 14, -lim(), lim()); kick(); });
   P.onload = kick; new ResizeObserver(kick).observe(cv); say(); return { S, set, show, P, start() { if (!vis) { vis = true; set({}); P.load(arr()); P.load(dusk()); } }, arr, dusk, stop() { vis = false; }, draw: kick, lit };
@@ -288,14 +296,15 @@ if (world) {
   const stage = $('.stage', world), full = !!$('.ui.c', stage), cv = $('.fl', stage), uiA = $('.ui.a', stage), uiB = $('.ui.b', stage), uiC = $('.ui.c', stage), uiE = $('.ui.e', stage), start = { levante: 2, mediodia: 4, poniente: 6 }[L.b || 'levante'];
   const A = square(stage, start), room = rooms(uiB, L.b || 'levante', !full), sq = $('.sq', stage), rm = $('.rm', stage), IDX = { levante: 2, mediodia: 4, poniente: 6 };
   // lengths in screens: into the flat, stay, back out, stay among the lit windows, up into the night; the texts then pass before the sky until dawn
-  const T = { in: 3, home: 1.5, out: 3, lit: 1.3, up: .8 }, TURN = .45, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5; let b = L.b || 'levante', pos = -1, raf = 0, pan = 0, panTo = 0;
+  const T = { in: 3, home: full ? 2.7 : 1.5, dusk: 1.9, out: 3, lit: 1.3, up: .8 }, TURN = .45, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5; let b = L.b || 'levante', pos = -1, raf = 0, pan = 0, panTo = 0;
   const has = k => !!REELS[`${k}_in`], vh = () => stage.offsetHeight, at = () => (scrollY - world.offsetTop) / vh(), end = () => world.offsetHeight / vh() - 1, go = (p, soft = true) => scrollTo({ top: world.offsetTop + p * vh(), behavior: soft && !calm ? 'smooth' : 'instant' });
   stage.addEventListener('building', e => { if (full && e.detail !== 'noche' && (at() < .05 || A.S.loose) && has(e.detail)) { b = e.detail; reel(`${b}_in`, cv)?.load(); if (keen) ahead(); } });
   stage.addEventListener('home', () => { const y0 = at(), t0 = performance.now(); if (calm) { A.S.back = false; return go(0, false); } const step = n => { if (!A.S.back) return; const t = clamp((n - t0) / 450, 0, 1); go(y0 * (1 - ease(t)), false); if (t < 1) requestAnimationFrame(step); else A.S.back = false; }; requestAnimationFrame(step); });
   for (const e of ['wheel', 'touchmove', 'keydown']) addEventListener(e, () => { if (!A.holding()) A.S.back = false; }, { passive: true });
   let keen = false, soon = 0; const ahead = () => { clearTimeout(soon); soon = setTimeout(() => { if (at() > .05) return; reel(`${b}_in`, cv)?.prime(); if (!full) return; if (room.S.b !== b) room.set(SUNNY[MOMENT[b]]); room.P.load(room.arr()).then(() => { if (at() < .05) room.P.fine(room.arr()); }); }, 500); };   // the visitor is here and still: get the way in ready
-  const layer = k => { sq.style.visibility = k === 'sq' ? '' : 'hidden'; rm.style.opacity = k === 'rm' ? 1 : 0; cv.style.opacity = k === 'fl' ? 1 : 0; if (box) { box.style.opacity = k === 'lit' ? 1 : 0; box.classList.toggle('all', k !== 'lit'); box.inert = k !== 'lit'; } };
-  const film = (name, t) => { const r = reel(name, cv); if (!r) return false; r.fresh = kick; const ok = r.draw(clamp(t, 0, 1), ease(clamp(rest, 0, 1))); if (ok) layer('fl'); return !ok || r.waiting || (!r.v && rest < 1); };   // true: ask again; until the first picture arrives the last one of the scene before stays, and it is the same view
+  let on = 'sq', wait = 0; const layer = k => { if (k !== on) { stage.dataset.soft = (k === 'fl' || k === 'rm') && (wait && performance.now() - wait > 150 || on === 'fl' && Reel.on?.late) ? k : ''; on = k; } wait = 0; sq.style.visibility = k === 'sq' ? '' : 'hidden'; rm.style.opacity = k === 'rm' ? 1 : 0; cv.style.opacity = k === 'fl' ? 1 : 0; if (box) { box.style.opacity = k === 'lit' ? 1 : 0; box.classList.toggle('all', k !== 'lit'); box.inert = k !== 'lit'; } };
+  const film = (name, t) => { const r = reel(name, cv); if (!r) return false; r.fresh = kick; const ok = r.draw(clamp(t, 0, 1), ease(clamp(rest, 0, 1))); if (ok) layer('fl'); else wait ||= performance.now(); return !ok || r.waiting || (!r.v && rest < 1); };   // true: ask again; until the first picture arrives the last one of the scene before stays, and it is the same view
+  const glide = x => (x < .15 ? x * x / .3 : x > .85 ? .85 - (1 - x) ** 2 / .3 : x - .075) / .85;   // an even pace with a soft start and end: nightfall never hurries
   const sky = p => { const D = end() - REST - DAWN; return p < D ? NIGHT * (p - P5) / Math.max(.01, D - P5) : NIGHT + (1 - NIGHT) * (p - D) / DAWN; }, NIGHT = 40 / 179;   // render/walk.py: 40 pictures of night, then dawn
   const ui = (el, o) => { if (!el) return; el.style.opacity = o; el.style.visibility = o > .01 ? '' : 'hidden'; el.inert = o < (el === uiA ? .12 : .6); };
   const box = $('.pan', stage), size = () => { if (!box) return; const W = stage.clientWidth, H = stage.clientHeight, w = Math.max(W, H * 16 / 9), h = w * 9 / 16; box.style.width = w + 'px'; box.style.height = h + 'px'; box.style.top = (H - h) / 2 + 'px'; box.style.left = (W - w) / 2 + 'px'; };
@@ -303,14 +312,14 @@ if (world) {
   const night = () => { if (box && box.dataset.b !== b) { box.dataset.b = b; $$('image', box).forEach(i => i.setAttribute('href', `${L.root}img/end/${b}-1.webp?v=${L.v}`)); [0, 1].forEach(n => { $$('img', box)[n].src = `${L.root}img/end/${b}-${n}.webp?v=${L.v}`; }); } };
   const scene = p => {
     // the words bring a soft shade with them, so they come and go over half a screen: faster reads as a change of light
-    const f = (x, w) => ease(clamp(x / w, 0, 1)); ui(uiA, f(.36 - p, .36)); ui(uiB, f(p - P1 + .4, .5) * (full ? f(P2 - .2 - p, .5) : 1)); if (full) { ui(uiC, f(p - P3 + .42, .55) * f(P4 - .02 - p, .45)); ui(uiE, f(p - end() + REST, .45)); }
+    const f = (x, w) => ease(clamp(x / w, 0, 1)); ui(uiA, f(.36 - p, .36)); ui(uiB, f(p - P1 + .4, .5) * (full ? f(P2 - T.dusk + .5 - p, .6) : 1)); if (full) { ui(uiC, f(p - P3 + .42, .55) * f(P4 - .02 - p, .45)); ui(uiE, f(p - end() + REST, .45)); }
     A.S.lock = p > .02; A.S.edge = ease(clamp(p / TURN, 0, 1)); A.face(IDX[b], A.S.edge, p > TURN && KEY(A.S.p) !== b); stage.classList.toggle('inside', p > .3);
     if (p < P1) {
       if (p > .02) { reel(`${b}_in`, cv)?.load(true); if (p > .6) { if (room.S.b !== b) room.set(full ? SUNNY[MOMENT[b]] : { b, m: null, d: 'spring' }); room.S.end = 'arrive'; room.S.edge = 1; room.S.to = room.S.yaw = 0; room.start(); if (p > 1.4) room.P.fine(room.arr()); if (full && p > 2) reel(`${b}_out`, cv)?.load(); } }
       if (p <= TURN) { layer('sq'); A.draw(); return A.S.loose && A.S.w > 0; } else return film(`${b}_in`, (p - TURN) / (P1 - TURN));
     } else if (p < P2 || !full) {
       const x = p - P1, y = full ? P2 - p : 9; room.start(); if (full && room.S.b !== b) b = room.S.b;
-      room.S.end = x < y ? 'arrive' : 'dusk'; room.S.edge = 1 - ease(clamp(Math.min(x / .22, y / .5), 0, 1)); if (y < .9 || x > .3) room.P.fine(room.dusk()); room.draw(); if (room.S.drawn) layer('rm'); if (full) { const o = reel(`${b}_out`, cv); o?.load(true); if (x > .3) o?.prime(); night(); } return !room.S.drawn;
+      const eve = y < T.dusk; room.S.end = eve ? 'dusk' : 'arrive'; room.S.edge = 1 - (eve ? glide(y / T.dusk) : ease(clamp(x / .7, 0, 1))); if (y < 1 || x > .5) room.P.fine(room.dusk()); room.draw(); if (room.S.drawn) layer('rm'); if (full) { const o = reel(`${b}_out`, cv); o?.load(true); if (x > .3) o?.prime(); night(); } return !room.S.drawn;
     } else if (p < P3) {
       night(); panTo = 0; const wait =
       film(`${b}_out`, (p - P2) / T.out); if (p > P2 + 2) reel(`${b}_up`, cv)?.load(true); if (!box.dataset.went && p > P3 - .15) { box.dataset.went = 1; box.dispatchEvent(new Event('arrive')); } return wait;
@@ -335,7 +344,7 @@ if (world) {
   function travel(to, ms) { if (calm) return go(to, false); const y0 = at(), t0 = performance.now(), my = ++run; const step = n => { if (my !== run) return; const t = Math.min(1, (n - t0) / ms); scrollTo({ top: world.offsetTop + (y0 + (to - y0) * ease(t)) * vh(), behavior: 'instant' }); if (t < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); } let run = 0; for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) addEventListener(e, () => run++, { passive: true });
   if (full) {
     const flats = to => { const w = $('#want'); if (to) { w.elements.b.value = to; w.dispatchEvent(new Event('change')); } travel(P3 + T.lit * .4, 5600); };
-    $('[data-flats]', uiB).onclick = () => { const k = room.S.b; b = k; flats(k); }; $$('a[href$="#disponibilidad"]').forEach(a => a.addEventListener('click', e => { if (a.pathname !== location.pathname) return; e.preventDefault(); travel(P3 + T.lit * .4, at() > P2 - .5 ? 2600 : 7000); }));
+    $('[data-flats]', uiB).onclick = () => { const k = room.S.b; b = k; flats(k); }; $$('a[href$="#disponibilidad"]').forEach(a => a.addEventListener('click', e => { if (a.pathname !== location.pathname) return; e.preventDefault(); travel(P3 + T.lit * .4, at() > P2 - .5 ? 2600 : 8000); }));
     drag(box, d => { panTo = pan = clamp(pan + d, -room16(), room16()); kick(); }, v => { panTo = clamp(pan + v * 220, -room16(), room16()); kick(); }); world.addEventListener('look', e => { const k = { levante: 1, mediodia: 0, poniente: -1 }[e.detail]; panTo = clamp(k * box.offsetWidth * .305, -room16(), room16()); kick(); });
   }
   uiB.addEventListener('click', e => { const t = e.target.closest('[data-m]'), t0 = performance.now(); if (!t || at() >= P1 && pos >= P1) return; e.stopPropagation(); go(P1 + .3); const w = () => { if (at() >= P1 && pos >= P1) t.click(); else if (performance.now() - t0 < 2500) requestAnimationFrame(w); }; w(); }, true);
