@@ -17,6 +17,14 @@ const photo = (url, open, piece) => new Promise((yes, no) => {
   jobs.set(id, d => { line.push(d); next(); }); hand.postMessage({ id, url: new URL(url, location.href).href });
 });
 // ---------- panorama viewer: mixes two photographs taken in different directions and hours ----------
+// iPhone: Safari paints the strip behind its own bar with the colour of the page when it does not carry the picture on. The page takes the colour of the ground the visitor
+// is looking at, and gets its own back where the scenes end and the page's foot begins
+const under = (() => {
+  const root = document.documentElement, world = $('.world'); if (!world || !CSS.supports('-webkit-touch-callout', 'none') || !matchMedia('(pointer:coarse)').matches) return () => {};
+  const q = document.createElement('canvas'), c = q.getContext('2d', { willReadFrequently: true }); q.width = 4; q.height = 1; let t = 0, was = [0, 0, 0], on = false; const off = () => { if (on && world.getBoundingClientRect().bottom < innerHeight + 140) { on = false; root.style.removeProperty('--under'); } }; addEventListener('scroll', off, { passive: true });
+  return cv => { const n = performance.now(); if (n - t < 350 || world.getBoundingClientRect().bottom < innerHeight + 140) return; t = n; const y = Math.min(.96, innerHeight / Math.max(1, cv.clientHeight)); c.clearRect(0, 0, 4, 1); c.drawImage(cv, 0, cv.height * (y - .03), cv.width, cv.height * .03, 0, 0, 4, 1); const d = c.getImageData(0, 0, 4, 1).data; if (d[3] < 250) return;
+    const k = .8 * Math.max(0, ...$$('.ui.a,.ui.b', world).map(e => e.style.visibility === 'hidden' ? 0 : +(e.style.opacity || (e.matches('.a') ? 1 : 0)))), a = [0, 1, 2].map(i => Math.round((d[i] + d[4 + i] + d[8 + i] + d[12 + i]) / 4 * (1 - k) + [16, 13, 26][i] * k)); if (on && a.every((v, i) => Math.abs(v - was[i]) < 4)) return; was = a; on = true; root.style.setProperty('--under', `rgb(${a})`); };
+})();
 class Pano {
   constructor(cv, { span, lat, file }) {
     this.cv = cv; this.span = span * R; this.lat = lat.map(v => v * R); this.file = file; this.tex = new Map(); this.wait = new Map(); this.onload = () => {};
@@ -51,7 +59,7 @@ class Pano {
     for (const [k, t] of [[ka, a], [kb, b]]) if (this.tex.has(k)) { this.tex.delete(k); this.tex.set(k, t); } this.used = [ka, kb];
     this.size(); if (alpha < 1) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); } else g.disable(g.BLEND);   // less than 1: over what is already drawn
     g.viewport(0, 0, this.cv.width, this.cv.height); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, a); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, b);
-    g.uniform1f(this.u.ya, da * R); g.uniform1f(this.u.yb, db * R); g.uniform1f(this.u.m, m); g.uniform1f(this.u.alpha, alpha); g.uniform4f(this.u.fr, ...fr); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); return true;
+    g.uniform1f(this.u.ya, da * R); g.uniform1f(this.u.yb, db * R); g.uniform1f(this.u.m, m); g.uniform1f(this.u.alpha, alpha); g.uniform4f(this.u.fr, ...fr); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); if (alpha === 1 && this.cv.style.visibility !== 'hidden' && this.cv.style.opacity !== '0') under(this.cv); return true;
   }
 }
 // what a 16:9 picture shows when it covers the stage: H = width at distance 1, c = height of its centre
@@ -189,7 +197,7 @@ class Reel {
     if (best && far >= (this.drawn ? Math.abs(this.shown - a - s) : 8)) { this.late = true; return this.drawn; }
     if (best && l.still(best)) { const [, tier, i] = best.split('.'); this.done(+i, tier, 0); this.late = true; } return this.drawn;
   }
-  done(i, tier, mid) { this.shown = i; this.sharp = tier !== 'lo'; this.mid = mid; this.late = false; return this.drawn = true; }
+  done(i, tier, mid) { this.shown = i; this.sharp = tier !== 'lo'; this.mid = mid; this.late = false; if (Reel.on === this) under(this.cv); return this.drawn = true; }
   get waiting() { return !this.v && (this.late || !this.sharp && !this.hi.dead && this.hi.has(this.k)); }
   sleep() { this.early = this.ran = false; this.lo?.stop(); this.hi?.stop(); }
 }
@@ -215,6 +223,7 @@ function square(stage, start) {
   const frame = () => { const A = cv.clientWidth / cv.clientHeight, C = cover(A, ...COVER.square); if (A >= 1) return C; return blend([-.825 * A, .825 * A, -.7, .95], C, S.edge); };   // edge: 1 = exactly the first picture of the walk
   const draw = () => {
     const at = view(), q = mod(at, 8), i = Math.floor(q), j = (i + 1) % 8, t = q - i, m = t * t * (3 - 2 * t); P.load(i); P.load(j);
+    if (!S.seen) { const k = t > .5 ? j : i; if (!P.tex.has(k)) return; S.seen = true; }   // the photograph under the opening picture first: a neighbour that arrives before it shows another hour
     if (P.draw(P.sharp(i), P.sharp(j), m, t * 45, (t - 1) * 45, frame())) cv.style.opacity = 1; if (S.p !== S.to || S.turn && S.turn < 1) P.stir(); else if (S.key !== '' && S.rested !== q) { S.rested = q; t ? P.rest(i, j) : P.rest(i); }
     const h = hourAt(S.hand ? S.to : at), up = (mod(h, 24) - 7.35) / 13.55, f = up >= 0 && up <= 1 ? up * Math.PI : Math.PI + mod(mod(h, 24) - 20.9, 24) / 10.45 * Math.PI, day = f <= Math.PI;
     dot.setAttribute('transform', `translate(${(200 - 168 * Math.cos(f)).toFixed(1)} ${(100 - (day ? 84 : 20) * Math.sin(f)).toFixed(1)})`); dot.classList.toggle('moon', !day); hr.textContent = hhmm(h); rng.value = S.hand ? mod(S.to, 8) : q; rng.setAttribute('aria-valuetext', `${hhmm(h)}, ${L.names[KEY(at)] || L.nightW}`);
@@ -250,7 +259,7 @@ function square(stage, start) {
   // the scroll takes the camera from wherever the visitor was looking to the front of building stop n, and gives it back on the way up
   // after the hand has let go of a scrolled page and the visitor scrolls on, the camera turns to the building little by little (S.w), and is there when the walk begins
   const face = (n, k, back) => {
-    if (!k || back) { S.loose = false; S.w = 1; } else if (S.loose) { if (S.back || sun !== null || held || k < .01) { S.k = k; S.t = performance.now(); return; } const t = performance.now(); S.w = Math.max(S.w + Math.min(50, t - S.t) / 500, (k - S.k) / Math.max(.001, 1 - S.k)); S.t = t; if (S.w >= 1) { S.w = 1; S.loose = false; } }
+    if (!k || back) { S.loose = false; S.w = 1; } else if (S.loose) { if (S.back || sun !== null || held || k < .01) { S.k = k; S.t = performance.now(); return; } const t = performance.now(); S.w = Math.max(S.w + Math.min(50, t - S.t) / 900, (k - S.k) / Math.max(.001, 1 - S.k)); S.t = t; if (S.w >= 1) { S.w = 1; S.loose = false; } }
     if (k > 0) { free(); S.to = S.p; S.aim = Math.round((S.p - n) / 8) * 8 + n; if (back) S.p = S.to = S.aim; } S.turn = k * S.w; };
   return { S, draw: kick, go, face, P, holding: () => sun !== null || held };
 }
@@ -296,19 +305,23 @@ if (world) {
   const stage = $('.stage', world), full = !!$('.ui.c', stage), cv = $('.fl', stage), uiA = $('.ui.a', stage), uiB = $('.ui.b', stage), uiC = $('.ui.c', stage), uiE = $('.ui.e', stage), start = { levante: 2, mediodia: 4, poniente: 6 }[L.b || 'levante'];
   const A = square(stage, start), room = rooms(uiB, L.b || 'levante', !full), sq = $('.sq', stage), rm = $('.rm', stage), IDX = { levante: 2, mediodia: 4, poniente: 6 };
   // lengths in screens: into the flat, stay, back out, stay among the lit windows, up into the night; the texts then pass before the sky until dawn
-  const T = { in: 3, home: full ? 2.7 : 1.5, dusk: 1.9, out: 3, lit: 1.3, up: .8 }, TURN = .45, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5; let b = L.b || 'levante', pos = -1, raf = 0, pan = 0, panTo = 0;
+  const T = { in: 3.7, home: full ? 2.7 : 1.5, dusk: 1.9, out: 3.7, lit: 1.6, up: .8 }, TURN = 1, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5; let b = L.b || 'levante', pos = -1, raf = 0, pan = 0, panTo = 0;
   const has = k => !!REELS[`${k}_in`], vh = () => stage.offsetHeight, at = () => (scrollY - world.offsetTop) / vh(), end = () => world.offsetHeight / vh() - 1, go = (p, soft = true) => scrollTo({ top: world.offsetTop + p * vh(), behavior: soft && !calm ? 'smooth' : 'instant' });
+  stage.addEventListener('building', e => { if (full && e.detail === 'noche') { clearTimeout(soon); soon = setTimeout(() => { if (at() > .05 || cut) return; night(); reel(`${b}_up`, cv)?.load(true); reel('lift', cv)?.prime(); }, 300); } });   // the short way to the lit windows starts here
   stage.addEventListener('building', e => { if (full && e.detail !== 'noche' && (at() < .05 || A.S.loose) && has(e.detail)) { b = e.detail; reel(`${b}_in`, cv)?.load(); if (keen) ahead(); } });
   stage.addEventListener('home', () => { const y0 = at(), t0 = performance.now(); if (calm) { A.S.back = false; return go(0, false); } const step = n => { if (!A.S.back) return; const t = clamp((n - t0) / 450, 0, 1); go(y0 * (1 - ease(t)), false); if (t < 1) requestAnimationFrame(step); else A.S.back = false; }; requestAnimationFrame(step); });
   for (const e of ['wheel', 'touchmove', 'keydown']) addEventListener(e, () => { if (!A.holding()) A.S.back = false; }, { passive: true });
   let keen = false, soon = 0; const ahead = () => { clearTimeout(soon); soon = setTimeout(() => { if (at() > .05) return; reel(`${b}_in`, cv)?.prime(); if (!full) return; if (room.S.b !== b) room.set(SUNNY[MOMENT[b]]); room.P.load(room.arr()).then(() => { if (at() < .05) room.P.fine(room.arr()); }); }, 500); };   // the visitor is here and still: get the way in ready
   let on = 'sq', wait = 0; const layer = k => { if (k !== on) { stage.dataset.soft = (k === 'fl' || k === 'rm') && (wait && performance.now() - wait > 150 || on === 'fl' && Reel.on?.late) ? k : ''; on = k; } wait = 0; sq.style.visibility = k === 'sq' ? '' : 'hidden'; rm.style.opacity = k === 'rm' ? 1 : 0; cv.style.opacity = k === 'fl' ? 1 : 0; if (box) { box.style.opacity = k === 'lit' ? 1 : 0; box.classList.toggle('all', k !== 'lit'); box.inert = k !== 'lit'; } };
+  // the camera sets off and stops softly, and in between the picture moves at one speed: "p" in reels.js, from render/pace.py
+  const even = (name, x) => { const K = REELS[name]?.p; x = glide(clamp(x, 0, 1)); if (!K) return x; const n = K.length - 1, i = Math.min(n - 1, Math.floor(x * n)), u = x * n - i, m = j => j <= 0 ? K[1] - K[0] : j >= n ? K[n] - K[n - 1] : (K[j + 1] - K[j - 1]) / 2; return K[i] * (1 + 2 * u) * (1 - u) ** 2 + K[i + 1] * u * u * (3 - 2 * u) + m(i) * u * (1 - u) ** 2 + m(i + 1) * u * u * (u - 1); };
   const film = (name, t) => { const r = reel(name, cv); if (!r) return false; r.fresh = kick; const ok = r.draw(clamp(t, 0, 1), ease(clamp(rest, 0, 1))); if (ok) layer('fl'); else wait ||= performance.now(); return !ok || r.waiting || (!r.v && rest < 1); };   // true: ask again; until the first picture arrives the last one of the scene before stays, and it is the same view
   const glide = x => (x < .15 ? x * x / .3 : x > .85 ? .85 - (1 - x) ** 2 / .3 : x - .075) / .85;   // an even pace with a soft start and end: nightfall never hurries
   const sky = p => { const D = end() - REST - DAWN; return p < D ? NIGHT * (p - P5) / Math.max(.01, D - P5) : NIGHT + (1 - NIGHT) * (p - D) / DAWN; }, NIGHT = 40 / 179;   // render/walk.py: 40 pictures of night, then dawn
   const ui = (el, o) => { if (!el) return; el.style.opacity = o; el.style.visibility = o > .01 ? '' : 'hidden'; el.inert = o < (el === uiA ? .12 : .6); };
+  let hold = 1;   // how much of the sideways look counts: none where the scene joins the ones before and after, all of it in between. The hand and the scroll never pull against each other
   const box = $('.pan', stage), size = () => { if (!box) return; const W = stage.clientWidth, H = stage.clientHeight, w = Math.max(W, H * 16 / 9), h = w * 9 / 16; box.style.width = w + 'px'; box.style.height = h + 'px'; box.style.top = (H - h) / 2 + 'px'; box.style.left = (W - w) / 2 + 'px'; };
-  const room16 = () => Math.max(0, (box.offsetWidth - stage.clientWidth) / 2), slide = () => { pan = clamp(pan, -room16(), room16()); panTo = clamp(panTo, -room16(), room16()); box.style.transform = `translateX(${pan.toFixed(1)}px)`; };
+  const room16 = () => Math.max(0, (box.offsetWidth - stage.clientWidth) / 2), slide = () => { pan = clamp(pan, -room16(), room16()); panTo = clamp(panTo, -room16(), room16()); box.style.transform = `translateX(${(pan * hold).toFixed(1)}px)`; };
   const night = () => { if (box && box.dataset.b !== b) { box.dataset.b = b; $$('image', box).forEach(i => i.setAttribute('href', `${L.root}img/end/${b}-1.webp?v=${L.v}`)); [0, 1].forEach(n => { $$('img', box)[n].src = `${L.root}img/end/${b}-${n}.webp?v=${L.v}`; }); } };
   const scene = p => {
     // the words bring a soft shade with them, so they come and go over half a screen: faster reads as a change of light
@@ -316,27 +329,39 @@ if (world) {
     A.S.lock = p > .02; A.S.edge = ease(clamp(p / TURN, 0, 1)); A.face(IDX[b], A.S.edge, p > TURN && KEY(A.S.p) !== b); stage.classList.toggle('inside', p > .3);
     if (p < P1) {
       if (p > .02) { reel(`${b}_in`, cv)?.load(true); if (p > .6) { if (room.S.b !== b) room.set(full ? SUNNY[MOMENT[b]] : { b, m: null, d: 'spring' }); room.S.end = 'arrive'; room.S.edge = 1; room.S.to = room.S.yaw = 0; room.start(); if (p > 1.4) room.P.fine(room.arr()); if (full && p > 2) reel(`${b}_out`, cv)?.load(); } }
-      if (p <= TURN) { layer('sq'); A.draw(); return A.S.loose && A.S.w > 0; } else return film(`${b}_in`, (p - TURN) / (P1 - TURN));
+      if (p <= TURN) { layer('sq'); A.draw(); return A.S.loose && A.S.w > 0; } else return film(`${b}_in`, even(`${b}_in`, (p - TURN) / (P1 - TURN)));
     } else if (p < P2 || !full) {
       const x = p - P1, y = full ? P2 - p : 9; room.start(); if (full && room.S.b !== b) b = room.S.b;
       const eve = y < T.dusk; room.S.end = eve ? 'dusk' : 'arrive'; room.S.edge = 1 - (eve ? glide(y / T.dusk) : ease(clamp(x / .7, 0, 1))); if (y < 1 || x > .5) room.P.fine(room.dusk()); room.draw(); if (room.S.drawn) layer('rm'); if (full) { const o = reel(`${b}_out`, cv); o?.load(true); if (x > .3) o?.prime(); night(); } return !room.S.drawn;
     } else if (p < P3) {
-      night(); panTo = 0; const wait =
-      film(`${b}_out`, (p - P2) / T.out); if (p > P2 + 2) reel(`${b}_up`, cv)?.load(true); if (!box.dataset.went && p > P3 - .15) { box.dataset.went = 1; box.dispatchEvent(new Event('arrive')); } return wait;
-    } else if (p < P4) { const k = (P4 - p) / T.lit, i = $$('img', box); if (k < .4) { panTo = 0; box.dispatchEvent(new Event('leave')); } if (i.every(q => q.complete && q.naturalWidth)) layer('lit'); else if (film(`${b}_out`, 1)) return true; slide(); reel(`${b}_up`, cv)?.prime(); if (Math.abs(pan - panTo) > .3) { pan += (panTo - pan) * .16; return true; } pan = panTo; }
+      night(); if (p < P3 - .15) pan = panTo = 0; const wait =
+      film(`${b}_out`, even(`${b}_out`, (p - P2) / T.out)); if (p > P2 + 2) reel(`${b}_up`, cv)?.load(true); if (!box.dataset.went && p > P3 - .15) { box.dataset.went = 1; box.dispatchEvent(new Event('arrive')); } return wait;
+    } else if (p < P4) { const i = $$('img', box); hold = ease(clamp((p - P3) / .2, 0, 1)) * ease(clamp((P4 - p) / .35, 0, 1)); if (P4 - p < .3) box.dispatchEvent(new Event('leave')); if (i.every(q => q.complete && q.naturalWidth)) layer('lit'); else if (film(`${b}_out`, 1)) return true; slide(); reel(`${b}_up`, cv)?.prime(); if (Math.abs(pan - panTo) > .3) { pan += (panTo - pan) * .16; return true; } pan = panTo; }
     else if (p < P5) { reel('sky', cv)?.load(true); return film(`${b}_up`, (p - P4) / T.up); }
     else return film('sky', sky(p));
   };
   const tick = n => {
-    raf = 0; const s = clamp(at(), 0, end()), dt = Math.min(60, n - was); was = n; let p = s; const old = pos;
-    if (pos >= 0 && !calm && Math.abs(s - pos) < 7) { p = pos + (s - pos) * (1 - Math.exp(-dt / 70)); if (Math.abs(s - p) < .0012) p = s; }   // follows the finger closely; pictures that are late are skipped, the camera never waits
+    raf = 0; if (cut) return jump(n); const s = clamp(at(), 0, end()), dt = Math.min(60, n - was); was = n; let p = s; const old = pos;
+    if (pos >= 0 && !calm && Math.abs(s - pos) < 7) { p = pos + (s - pos) * (1 - Math.exp(-dt / 70)); if (Math.abs(s - p) < .0012) p = s; const far = Math.abs(s - pos), most = dt / 1000 * ((pos < TURN ? 1.4 : 2) + 3 * Math.max(0, far - 3)) * (lag < 600 && (wait || on === 'fl' && Reel.on?.late) ? .1 : 1); lag = wait || on === 'fl' && Reel.on?.late ? lag + dt : Math.max(0, lag - dt / 4); p = clamp(p, pos - most, pos + most); }   // a flick of the finger does not throw the camera: it goes at its own pace, and hurries only when it is left far behind. For pictures that are late it slows down for a moment, so that it need not jump   // follows the finger closely
     pos = p; let q = p; rest = p !== old ? rest <= 0 ? -.3 : Math.max(0, rest - dt / 140) : Math.min(1, rest + dt / 420);   // once the scroll stops, the view settles on the nearest rendered picture
     pace(dt, p !== old); if (calm) for (const [x, y] of [[0, P1], [P2, P3], [P4, P5]]) if (p > x && p < y) q = p < (x + y) / 2 ? x : y;   // no camera travel for those who ask for less motion
     const more = scene(q); if (p !== s || more) kick();
-  }; let was = 0, rest = 1, slow = [];
+  }; let was = 0, rest = 1, slow = [], lag = 0;
   // a graphics card that cannot keep up draws fewer pixels; if that does not help, the browser itself is holding back and the picture stays sharp
   const pace = (dt, moving) => { const l = cv.lens; if (!l?.g || !moving || !Reel.on || dt >= 60 || slow === null) return; slow.push(dt); if (slow.length < 50) return; const m = slow.reduce((x, y) => x + y) / slow.length; slow = []; if (l.was && m > l.was * .85) { l.scale = 1; slow = null; } else if (m > 24 && l.scale > .5) { l.scale *= .75; l.was = m; } else l.was = 0; };
   const kick = () => { raf ||= requestAnimationFrame(tick); };
+  // the short way, only from the button under the square at night: the camera looks up into the sky and comes down in front of the lit windows. The page is moved there while the sky is in view
+  let cut = null; const still = e => { if (cut && e.cancelable) e.preventDefault(); };
+  const short = () => { if (cut) return; run++; night(); box.dispatchEvent(new Event('leave')); pan = panTo = 0; cut = { was: performance.now(), a: 0, u: 0, late: 0, k0: clamp(at() / TURN, 0, 1) }; reel('lift', cv).load(true); reel(`${b}_up`, cv).load(true); for (const e of ['wheel', 'touchmove']) addEventListener(e, still, { passive: false }); kick(); };
+  const UP = .4, jump = n => {
+    const c = cut, dt = Math.min(40, Math.max(0, n - c.was)); c.was = n; rest = 0; kick();
+    if (c.a < 1) { c.a = Math.min(1, c.a + dt / 800); const k = Math.max(c.k0, ease(c.a)); A.S.lock = true; A.S.edge = k; A.face(0, k); layer('sq'); A.draw(); ui(uiA, 1 - ease(clamp(c.a / .7, 0, 1))); stage.classList.add('inside'); return; }
+    const w = c.u, first = w < UP, name = first ? 'lift' : `${b}_up`; film(name, first ? (w / UP) ** 1.5 : (1 - (w - UP) / (1 - UP)) ** 2); if (!c.there && on === 'fl') { c.there = true; go(P3 + T.lit * .4, false); pos = at(); }
+    // the clock waits for the pictures, and not for ever
+    const ok = Reel.on?.name === name && Reel.on.drawn && !Reel.on.late; if (ok || (c.late += dt) > 6000) c.u = Math.min(1, c.u + dt / 4200);   // through the empty sky quickly, down to the windows slowly
+    ui(uiC, ease(clamp((c.u - .78) / .22, 0, 1)));
+    if (c.u >= 1) { cut = null; for (const e of ['wheel', 'touchmove']) removeEventListener(e, still); go(P3 + T.lit * .4, false); pos = at(); }
+  };
   addEventListener('scroll', kick, { passive: true }); reshape(cv); addEventListener('resize', () => { size(); slideSafe(); reshape(cv); if (Reel.on) Reel.on.shown = -1; kick(); }); const slideSafe = () => box && slide(); size(); kick();
   const warm = () => reel(`${b}_in`, cv)?.load(); document.readyState === 'complete' ? setTimeout(warm, 600) : addEventListener('load', () => setTimeout(warm, 600)); for (const e of ['pointermove', 'touchstart', 'scroll']) addEventListener(e, () => { reel(`${b}_in`, cv)?.load(true); if (!keen) { keen = true; ahead(); } }, { once: true, passive: true });
   $$('[data-enter]', stage).forEach(q => q.onclick = e => { e.preventDefault(); travel(P1 + .45, 5200); });
@@ -344,11 +369,11 @@ if (world) {
   function travel(to, ms) { if (calm) return go(to, false); const y0 = at(), t0 = performance.now(), my = ++run; const step = n => { if (my !== run) return; const t = Math.min(1, (n - t0) / ms); scrollTo({ top: world.offsetTop + (y0 + (to - y0) * ease(t)) * vh(), behavior: 'instant' }); if (t < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); } let run = 0; for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) addEventListener(e, () => run++, { passive: true });
   if (full) {
     const flats = to => { const w = $('#want'); if (to) { w.elements.b.value = to; w.dispatchEvent(new Event('change')); } travel(P3 + T.lit * .4, 5600); };
-    $('[data-flats]', uiB).onclick = () => { const k = room.S.b; b = k; flats(k); }; $$('a[href$="#disponibilidad"]').forEach(a => a.addEventListener('click', e => { if (a.pathname !== location.pathname) return; e.preventDefault(); travel(P3 + T.lit * .4, at() > P2 - .5 ? 2600 : 8000); }));
-    drag(box, d => { panTo = pan = clamp(pan + d, -room16(), room16()); kick(); }, v => { panTo = clamp(pan + v * 220, -room16(), room16()); kick(); }); world.addEventListener('look', e => { const k = { levante: 1, mediodia: 0, poniente: -1 }[e.detail]; panTo = clamp(k * box.offsetWidth * .305, -room16(), room16()); kick(); });
+    $('[data-flats]', uiB).onclick = () => { const k = room.S.b; b = k; flats(k); }; $$('a[href$="#disponibilidad"]').forEach(a => a.addEventListener('click', e => { if (a.pathname !== location.pathname) return; e.preventDefault(); if (uiA.contains(a) && !calm && REELS.lift) return short(); travel(P3 + T.lit * .4, at() > P2 - .5 ? 2600 : 8000); }));
+    drag(box, d => { panTo = pan = clamp(pan + d / Math.max(.3, hold), -room16(), room16()); kick(); }, v => { panTo = clamp(pan + v * 220, -room16(), room16()); kick(); }); world.addEventListener('look', e => { const k = { levante: 1, mediodia: 0, poniente: -1 }[e.detail]; panTo = clamp(k * box.offsetWidth * .305, -room16(), room16()); kick(); });
   }
   uiB.addEventListener('click', e => { const t = e.target.closest('[data-m]'), t0 = performance.now(); if (!t || at() >= P1 && pos >= P1) return; e.stopPropagation(); go(P1 + .3); const w = () => { if (at() >= P1 && pos >= P1) t.click(); else if (performance.now() - t0 < 2500) requestAnimationFrame(w); }; w(); }, true);
-  world.style.setProperty('--p5', P5); world.walk = { P1, P2, P3, P4, P5, go, get reel() { return Reel.on; }, get pos() { return pos; }, end };
+  world.style.setProperty('--p5', P5); world.style.setProperty('--p3', P3); world.walk = { P1, P2, P3, P4, P5, go, get reel() { return Reel.on; }, get pos() { return pos; }, end };
 }
 
 // ---------- lit windows: every light is a flat for sale ----------
