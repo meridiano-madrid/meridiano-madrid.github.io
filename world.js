@@ -24,31 +24,33 @@ const tint = (() => {
   const cap = document.createElement('i'); cap.className = 'cap'; cap.setAttribute('aria-hidden', true); document.body.append(cap); let t = -1e3, was = null, tm = 0;
   const put = c => { if (was && c && was.every((v, i) => Math.abs(v - c[i]) < 3)) return; was = c; cap.style.backgroundColor = c ? `rgb(${c})` : ''; };
   return (c, dark = 0) => { const n = performance.now(); clearTimeout(tm); if (n - t < 90) { tm = setTimeout(() => tint(c, dark), 100); return; } t = n; if (world.getBoundingClientRect().bottom < innerHeight - 40) return put(null); if (!c) return;
-    const h = $('header.top')?.classList.contains('off') ? 0 : .5, k = 1 - (1 - h) * (1 - dark); put(c.map((v, i) => Math.round(v * (1 - k) + [16, 13, 26][i] * k))); };
+    const h = $('header.top')?.classList.contains('off') ? 0 : .55, k = 1 - (1 - h) * (1 - dark); put(c.map((v, i) => Math.round(v * (1 - k) + [16, 13, 26][i] * k))); };
 })(), hue = (k, i = 0) => { const h = L.tone?.[k]; if (!h) return null; i = clamp(Math.round(i), 0, h.length / 6 - 1) * 6; return [0, 2, 4].map(j => parseInt(h.slice(i + j, i + j + 2), 16)); }, mixed = (a, b, m) => a && b ? a.map((v, i) => v + (b[i] - v) * m) : a || b;
 class Pano {
-  constructor(cv, { span, lat, file }) {
-    this.cv = cv; this.span = span * R; this.lat = lat.map(v => v * R); this.file = file; this.tex = new Map(); this.wait = new Map(); this.onload = () => {};
+  constructor(cv, { span, lat, file, low }) {   // low: { lat, file } another picture, of what lies further down
+    this.cv = cv; this.low = low; this.floor = new Map(); this.span = span * R; this.lat = lat.map(v => v * R); this.file = file; this.tex = new Map(); this.wait = new Map(); this.onload = () => {};
     const g = this.g = ['webgl2', 'webgl'].reduce((c, n) => c || cv.getContext(n, { alpha: true, premultipliedAlpha: true, antialias: false }), null); if (!g) return;
     const sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); return o; }, p = this.p = g.createProgram();
     g.attachShader(p, sh(g.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a,0.,1.);}'));
-    g.attachShader(p, sh(g.FRAGMENT_SHADER, `precision highp float;varying vec2 v;uniform sampler2D A,B;uniform float ya,yb,m,sp,alpha;uniform vec2 lat;uniform vec4 fr;
+    g.attachShader(p, sh(g.FRAGMENT_SHADER, `precision highp float;varying vec2 v;uniform sampler2D A,B,C,D;uniform float ya,yb,m,sp,alpha,lc,ld;uniform vec2 lat,low;uniform vec4 fr;
       vec2 uv(vec2 r,float y){float lo=atan(r.x)+y;return vec2(lo/sp+.5,(lat.y-atan(r.y,length(vec2(r.x,1.))))/(lat.y-lat.x));}
+      vec3 at(sampler2D T,sampler2D F,vec2 a,vec2 r,float on){vec3 c=texture2D(T,clamp(a,.001,.999)).rgb;float la=atan(r.y,length(vec2(r.x,1.)));
+        return mix(c,texture2D(F,clamp(vec2(a.x,(low.y-la)/(low.y-low.x)),.002,.998)).rgb,on*clamp((lat.x+.04-la)/.035,0.,1.));}
       void main(){vec2 r=vec2(mix(fr.x,fr.y,v.x*.5+.5),mix(fr.z,fr.w,v.y*.5+.5)),a=uv(r,ya),b=uv(r,yb);float k=m;
       if(a.x<0.||a.x>1.)k=1.;else if(b.x<0.||b.x>1.)k=0.;
-      gl_FragColor=vec4(mix(texture2D(A,clamp(a,.001,.999)).rgb,texture2D(B,clamp(b,.001,.999)).rgb,k),1.)*alpha;}`));
+      gl_FragColor=vec4(mix(at(A,C,a,r,lc),at(B,D,b,r,ld),k),1.)*alpha;}`));
     g.linkProgram(p); g.useProgram(p); const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(p, 0, 'a'); g.vertexAttribPointer(g.getAttribLocation(p, 'a'), 2, g.FLOAT, false, 0, 0);
-    this.u = {}; for (const n of ['A', 'B', 'ya', 'yb', 'm', 'sp', 'alpha', 'lat', 'fr']) this.u[n] = g.getUniformLocation(p, n);
-    g.uniform1i(this.u.A, 0); g.uniform1i(this.u.B, 1); g.uniform1f(this.u.sp, this.span); g.uniform2f(this.u.lat, ...this.lat);
+    this.u = {}; for (const n of ['A', 'B', 'C', 'D', 'ya', 'yb', 'm', 'sp', 'alpha', 'lc', 'ld', 'low', 'lat', 'fr']) this.u[n] = g.getUniformLocation(p, n);
+    g.uniform1i(this.u.A, 0); g.uniform1i(this.u.B, 1); g.uniform1i(this.u.C, 3); g.uniform1i(this.u.D, 4); g.uniform2f(this.u.low, ...(this.low?.lat || [0, 1]).map(v => v * R)); g.uniform1f(this.u.sp, this.span); g.uniform2f(this.u.lat, ...this.lat);
   }
   size() { const r = Math.min(devicePixelRatio, 2), w = Math.round(this.cv.clientWidth * r), h = Math.round(this.cv.clientHeight * r); if (w && (this.cv.width !== w || this.cv.height !== h)) { this.cv.width = w; this.cv.height = h; } }
   load(k) {   // resolves once the photograph is on the GPU; keeps the five used last
     if (!this.g || k === undefined || this.tex.has(k)) return Promise.resolve(); if (this.wait.has(k)) return this.wait.get(k);
     const p = (async () => {   // decoded away from the page and handed to the GPU in strips, so that the scroll never waits
-      const g = this.g; let t, W, H; const at = () => { g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, t); };
-      await photo(this.file(k), (w, h) => { W = w; H = h; t = g.createTexture(); at(); if (g.texStorage2D) g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, W, H); else g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, W, H, 0, g.RGBA, g.UNSIGNED_BYTE, null); for (const [a, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, a, v); },
-        (q, x, y) => { at(); g.texSubImage2D(g.TEXTURE_2D, 0, x, y, g.RGBA, g.UNSIGNED_BYTE, q); q.close(); });
-      this.tex.set(k, t); const big = q => String(q).endsWith('@'), same = [...this.tex.keys()].filter(q => big(q) === big(k)); if (same.length > (big(k) ? 2 : 6)) { const old = same.find(q => q !== k && !this.used?.includes(q) && !this.keep?.includes(q.replace('@', ''))); if (old !== undefined) { g.deleteTexture(this.tex.get(old)); this.tex.delete(old); } } this.onload(k); })().catch(() => { (this.gone ||= new Set()).add(k); }).finally(() => this.wait.delete(k)); this.wait.set(k, p); return p;
+      const g = this.g, put = async url => { let t, W, H; const at = () => { g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, t); };
+      await photo(url, (w, h) => { W = w; H = h; t = g.createTexture(); at(); if (g.texStorage2D) g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, W, H); else g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, W, H, 0, g.RGBA, g.UNSIGNED_BYTE, null); for (const [a, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, a, v); },
+        (q, x, y) => { at(); g.texSubImage2D(g.TEXTURE_2D, 0, x, y, g.RGBA, g.UNSIGNED_BYTE, q); q.close(); }); return t; };
+      const f = this.low && !String(k).endsWith('@') && !this.floor.has(k) && put(this.low.file(k)).then(q => this.floor.set(k, q), () => {}), t = await put(this.file(k)); await f; this.tex.set(k, t); const big = q => String(q).endsWith('@'), same = [...this.tex.keys()].filter(q => big(q) === big(k)); if (same.length > (big(k) ? 2 : 6)) { const old = same.find(q => q !== k && !this.used?.includes(q) && !this.keep?.includes(q.replace('@', ''))); if (old !== undefined) { g.deleteTexture(this.tex.get(old)); this.tex.delete(old); } } this.onload(k); })().catch(() => { (this.gone ||= new Set()).add(k); }).finally(() => this.wait.delete(k)); this.wait.set(k, p); return p;
   }
   // k@ is the 8192 pixel version of photograph k; two fit in memory, so they are asked for once the view has rested a moment
   sharp(k) { return this.tex.has(k + '@') ? k + '@' : k; }
@@ -56,11 +58,11 @@ class Pano {
   rest(...ks) { clearTimeout(this.rt); this.rt = setTimeout(async () => { for (const k of ks) await this.fine(k); }, 180); }
   stir() { clearTimeout(this.rt); }
   draw(ka, kb, m, da, db, fr, alpha = 1) {   // da, db: angle of the view against the centre of each photograph
-    const g = this.g; if (!g) return false; let a = this.tex.get(ka), b = this.tex.get(kb); if (!a && !b) return false; if (!a) { a = b; da = db; m = 1; } if (!b) { b = a; db = da; m = 0; }
+    const g = this.g; if (!g) return false; let a = this.tex.get(ka), b = this.tex.get(kb); if (!a && !b) return false; if (!a) { a = b; ka = kb; da = db; m = 1; } if (!b) { b = a; kb = ka; db = da; m = 0; }
     for (const [k, t] of [[ka, a], [kb, b]]) if (this.tex.has(k)) { this.tex.delete(k); this.tex.set(k, t); } this.used = [ka, kb];
     this.size(); if (alpha < 1) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); } else g.disable(g.BLEND);   // less than 1: over what is already drawn
     g.viewport(0, 0, this.cv.width, this.cv.height); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, a); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, b);
-    g.uniform1f(this.u.ya, da * R); g.uniform1f(this.u.yb, db * R); g.uniform1f(this.u.m, m); g.uniform1f(this.u.alpha, alpha); g.uniform4f(this.u.fr, ...fr); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); return true;
+    for (const [n, k, on] of [[3, ka, this.u.lc], [4, kb, this.u.ld]]) { const f = this.floor.get(typeof k === 'string' ? +k.replace('@', '') : k); g.uniform1f(on, f ? 1 : 0); g.activeTexture(g.TEXTURE0 + n); g.bindTexture(g.TEXTURE_2D, f || a); } g.uniform1f(this.u.ya, da * R); g.uniform1f(this.u.yb, db * R); g.uniform1f(this.u.m, m); g.uniform1f(this.u.alpha, alpha); g.uniform4f(this.u.fr, ...fr); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); return true;
   }
 }
 // what a 16:9 picture shows when it covers the stage: H = width at distance 1, c = height of its centre
@@ -70,7 +72,7 @@ const COVER = { square: [1.956, .28], room: [1.69, -.085] };
 // ---------- reels: the camera moves with the scroll, forwards and backwards ----------
 // The pictures are rendered one by one, with the camera and the distance of every point. Between two of them the page moves each point to where the camera
 // would see it from the exact position of the scroll, so that the movement is as fine as the screen allows and not as fine as the number of pictures.
-const REELS = window.REELS || {}, GOP = 6, CODEC = { hi: 'avc1.640033', d: 'avc1.640028', m: 'avc1.640033', lo: 'avc1.640028' }, SIZE = { hi: [3840, 2160], d: [1920, 1080], m: [1620, 2160], lo: [1280, 720] };
+const REELS = window.REELS || {}, GOP = 6, CODEC = { hi: 'avc1.640033', d: 'avc1.640028', m: 'avc1.640033', lo: 'avc1.640028', ml: 'avc1.64001f' }, SIZE = { hi: [3840, 2160], d: [1920, 1080], m: [1620, 2160], lo: [1280, 720], ml: [540, 720] }, SMALL = t => t === 'lo' || t === 'ml';   // ml: lo for upright phones
 // How fast this visitor's connection is, in bytes per second, from the reels as they arrive: the best of the last few moments, since other downloads share the line.
 const speed = { on: 0, t: 0, n: 0, last: [], note(t) { if (this.n > 2e5) this.last = [...this.last.slice(-5), this.n / Math.max(20, t - this.t) * 1e3]; this.t = t; this.n = 0; },
   open() { if (!this.on++) { this.t = performance.now(); this.n = 0; } }, add(n) { const t = performance.now(); this.n += n; if (t - this.t >= 250) this.note(t); }, shut() { if (!--this.on) this.note(performance.now()); }, get now() { return this.last.length ? Math.max(...this.last) : 0; } };
@@ -107,10 +109,10 @@ class Lens {   // the GPU side, one per canvas: keeps the last pictures and dist
   }
   tex(f) { const g = this.g, t = g.createTexture(); g.activeTexture(g.TEXTURE4); g.bindTexture(g.TEXTURE_2D, t); for (const [a, v] of [[g.TEXTURE_MIN_FILTER, f], [g.TEXTURE_MAG_FILTER, f], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, a, v); return t; }
   size() {   // canvas in device pixels; stored pictures are no larger than what the canvas shows of them
-    const c = this.cv, r = Math.min(devicePixelRatio, 3) * this.scale, W = Math.min(3840, Math.round(c.clientWidth * r)), H = Math.round(c.clientHeight * W / Math.max(1, c.clientWidth)); if (!W || !H) return; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; this.fit = Math.min(1, Math.max(W, H * 16 / 9) / 3840); if (this.g) for (const [k, q] of this.pics) if (!k.includes('.lo.')) { this.g.deleteTexture(q.t); this.pics.delete(k); } this.free = {}; }
+    const c = this.cv, r = Math.min(devicePixelRatio, 3) * this.scale, W = Math.min(3840, Math.round(c.clientWidth * r)), H = Math.round(c.clientHeight * W / Math.max(1, c.clientWidth)); if (!W || !H) return; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; this.fit = Math.min(1, Math.max(W, H * 16 / 9) / 3840); if (this.g) for (const [k, q] of this.pics) if (!SMALL(k.split('.')[1])) { this.g.deleteTexture(q.t); this.pics.delete(k); } this.free = {}; }
   }
   put(key, f, keep) {   // stores a decoded picture; keep(k) says how far a stored one is from being needed
-    const g = this.g; if (!g || this.pics.has(key)) return; this.size(); const tier = key.split('.')[1], k = tier === 'lo' ? 1 : Math.min(1, (this.fit || 1) * (tier === 'd' ? 2 : 1)), w = Math.round(SIZE[tier][0] * k), h = Math.round(SIZE[tier][1] * k), max = tier === 'lo' ? 24 : 12, same = [...this.pics.keys()].filter(q => q.split('.')[1] === tier); let q;
+    const g = this.g; if (!g || this.pics.has(key)) return; this.size(); const tier = key.split('.')[1], k = SMALL(tier) ? 1 : Math.min(1, (this.fit || 1) * (tier === 'd' ? 2 : 1)), w = Math.round(SIZE[tier][0] * k), h = Math.round(SIZE[tier][1] * k), max = SMALL(tier) ? 24 : 12, same = [...this.pics.keys()].filter(q => q.split('.')[1] === tier); let q;
     if (same.length >= max) { const far = same.sort((a, b) => keep(b) - keep(a))[0]; if (keep(far) < keep(key)) return; q = this.pics.get(far); this.pics.delete(far); }
     if (!q || q.w !== w || q.h !== h) { if (q) g.deleteTexture(q.t); q = { t: this.tex(g.LINEAR), w, h }; g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, w, h); }
     g.activeTexture(g.TEXTURE4); g.bindTexture(g.TEXTURE_2D, this.raw); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, f);
@@ -158,14 +160,14 @@ class Reel {
     const D = REELS[name]; this.name = name; this.cv = cv; this.n = D.n; this.f = D.f || Array.from({ length: D.lo.length }, (_, i) => i); this.shown = -1; this.sharp = false; this.pos = 0; this.off = 0; this.way = 1; this.dir = 1; this.lens = window.VideoDecoder && (cv.lens ||= new Lens(cv));
     if (this.lens?.g) {
       const fine = this.fine = Reel.tall(cv) ? 'm' : 'hi', tr = this.track = tier => new Track(name, tier, (f, i) => { if (Reel.on !== this && !this.early) return; this.lens.put(this.key(tier, i), f, k => this.away(k)); if (Reel.on === this) this.fresh?.(); else this.rehearse(); }, i => this.lens.pics?.has(this.key(tier, i)));
-      this.lo = tr('lo'); this.hi = tr(fine); this.zt = fine === 'm' ? 'zs' : 'z'; this.zw = fine === 'm' ? 480 : 960; this.opening = new Set();
+      this.small = fine === 'm' && D.ml ? 'ml' : 'lo'; this.lo = tr(this.small); this.hi = tr(fine); this.zt = fine === 'm' ? 'zs' : 'z'; this.zw = fine === 'm' ? 480 : 960; this.opening = new Set();
     } else { const v = this.v = document.createElement('video'), g = cv.getContext('2d'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.onseeked = () => { if (Reel.on === this && g) { const W = cv.width = Math.min(1920, cv.clientWidth * Math.min(devicePixelRatio, 2)), H = cv.height = W * cv.clientHeight / cv.clientWidth, k = Math.max(W / v.videoWidth, H / v.videoHeight); g.drawImage(v, (W - v.videoWidth * k) / 2, (H - v.videoHeight * k) / 2, v.videoWidth * k, v.videoHeight * k); this.shown = this.want; this.drawn = true; } if (this.next !== this.want) this.seek(this.next); }; }
   }
   key(tier, i) { return `${this.name}.${tier}.${i}`; }
   away(k) { const [n, , i] = k.split('.'); if (n !== this.name) return 1e4; const d = (i - this.k) * this.dir; return d < -1 ? 40 - d : Math.abs(d); }   // pictures already passed go first
   load(full) {
     if (this.v) { if (!this.v.src) { this.v.src = `${L.root}reel/${this.name}.mp4?v=${L.w[this.name]}`; this.v.load(); } return; } this.lo.load(); if (full && !navigator.connection?.saveData) this.choose();
-    if (REELS[this.name].z) this.zr ||= again(() => Promise.all([fetch(`${L.root}reel/${this.name}.json?v=${L.w[this.name]}`).then(r => r.json()), fetch(`${L.root}reel/${this.name}.${this.zt}.bin?v=${L.w[this.name]}`).then(async r => { if (!r.ok) throw 0; const all = [], rd = r.body.getReader(); speed.open(); try { for (;;) { const { done, value } = await rd.read(); if (done) return new Blob(all).arrayBuffer(); speed.add(value.length); all.push(value); } } finally { speed.shut(); } })])).then(([c, z]) => { this.cam = c.cam; this.m = c.m; this.zat = [0]; for (const n of c[this.zt]) this.zat.push(this.zat.at(-1) + n); this.zb = new Uint8Array(z); this.fresh?.(); }).catch(() => {});
+    if (REELS[this.name].z) this.zr ||= again(() => Promise.all([fetch(`${L.root}reel/${this.name}.json?v=${L.w[this.name]}`).then(r => r.json()), fetch(`${L.root}reel/${this.name}.${this.zt}.bin?v=${L.w[this.name]}`).then(async r => { if (!r.ok) throw 0; const all = [], rd = r.body.getReader(); speed.open(); try { for (;;) { const { done, value } = await rd.read(); if (done) return new Blob(all).arrayBuffer(); speed.add(value.length); all.push(value); } } finally { speed.shut(); } })])).then(([c, z]) => { const p = this.small === 'ml' && c.pcam; this.cam = p || c.cam; this.m = p ? c.pm : c.m; this.zat = [0]; for (const n of c[this.zt]) this.zat.push(this.zat.at(-1) + n); this.zb = new Uint8Array(z); this.fresh?.(); }).catch(() => {});
   }
   choose() {   // 4K if it can be here in time, otherwise 1920x1080. The small pictures come first and tell how fast the line is
     return this.chosen ||= (async () => { if (this.fine === 'hi' && REELS[this.name].d) {
@@ -176,7 +178,7 @@ class Reel {
   prime() {   // while the visitor is looking at something else: the first pictures are decoded and drawn out of sight, because the first ones are slow, in Safari above all
     if (this.early || Reel.on === this || !this.lens?.g) return; if (Reel.soon && Reel.soon !== this && Reel.soon !== Reel.on) Reel.soon.sleep(); Reel.soon = this; this.early = true; this.k = 0; this.dir = 1; this.load(true); this.lens.size(); this.lo.ask([0, 1, 2]); this.hi.ask(FIRST); const again = () => { if (!this.early || Reel.on === this) return; if (!this.zb) return setTimeout(again, 200); Promise.all([0, 1, 2].map(i => this.open(i))).then(() => this.rehearse()); }; again();
   }
-  rehearse() { if (!this.early || this.ran || Reel.on === this || !this.cam) return; for (const t of [this.fine, 'lo']) if (this.lens.between(this.key(t, 0), this.key(t, 1), this.key('z', 0), this.key('z', 1), [...this.cam[this.f[0]], this.m[0]], [...this.cam[this.f[1]], this.m[1]], .5)) { this.ran = true; return; } }
+  rehearse() { if (!this.early || this.ran || Reel.on === this || !this.cam) return; for (const t of [this.fine, this.small]) if (this.lens.between(this.key(t, 0), this.key(t, 1), this.key('z', 0), this.key('z', 1), [...this.cam[this.f[0]], this.m[0]], [...this.cam[this.f[1]], this.m[1]], .5)) { this.ran = true; return; } }
   seek(i) { this.next = i; if (this.v.seeking || this.v.readyState < 1) return; this.want = i; this.v.currentTime = (i + .5) / 24; }
   async open(i) {   // unpacks the distances of one picture
     const k = this.key('z', i); if (!this.zb || i < 0 || i >= this.f.length || this.lens.deep?.has(k) || this.opening.has(i)) return; this.opening.add(i);
@@ -192,16 +194,16 @@ class Reel {
     const next = this.dir > 0 ? [a, b, b + 1, b + 2, b + 3] : [b, a, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(q => a - q).filter(q => q >= (Math.floor(a / GOP) - (a % GOP < 4 ? 1 : 0)) * GOP)]; if (this.dir < 0) next.sort((x, y) => (Math.floor(y / GOP) - Math.floor(x / GOP)) || x - y);   // going back, the group of pictures before is decoded ahead of time
     const ask = next.filter(i => i >= 0 && i <= last); this.hi.ask(ask); if (!this.hi.has(a) || !this.hi.has(b) || this.hi.dead || !(l.pics.has(this.key(this.fine, a)) && l.pics.has(this.key(this.fine, b)))) this.lo.ask(ask); else this.lo.need = []; for (const i of ask) this.open(i);
     const cam = i => { const j = Math.floor(i), q = i - j, A = this.cam[j], B = this.cam[Math.min(j + 1, this.n - 1)]; return A.map((v, x) => v + (B[x] - v) * q); };
-    for (const tier of [this.fine, 'lo']) {
+    for (const tier of [this.fine, this.small]) {
       const A = this.key(tier, a), B = this.key(tier, b); if (exact && l.still(A)) return this.done(a, tier, 0); if (!this.cam || exact || !l.pics.has(A) || !l.pics.has(B)) continue;
       if (l.between(A, B, this.key('z', a), this.key('z', b), [...cam(F[a]), this.m[a]], [...cam(F[b]), this.m[b]], s)) return this.done(a + s, tier, 1);
     }
-    let best = null, far = 1e9; for (const q of l.pics.keys()) { const [nm, tier, i] = q.split('.'); if (nm !== this.name) continue; const e = Math.abs(i - a - s) + (tier === 'lo' ? .6 : 0); if (e < far) { far = e; best = q; } }   // nothing better yet: the nearest picture there is
+    let best = null, far = 1e9; for (const q of l.pics.keys()) { const [nm, tier, i] = q.split('.'); if (nm !== this.name) continue; const e = Math.abs(i - a - s) + (SMALL(tier) ? .6 : 0); if (e < far) { far = e; best = q; } }   // nothing better yet: the nearest picture there is
     // a stored picture from far away would flash up as another place: what is on the screen stays until a near one is there
     if (best && far >= (this.drawn ? Math.abs(this.shown - a - s) : 1)) { this.late = true; return this.drawn; }
     if (best && l.still(best)) { const [, tier, i] = best.split('.'); this.done(+i, tier, 0); this.late = true; } return this.drawn;
   }
-  done(i, tier, mid) { this.shown = i; this.sharp = tier !== 'lo'; this.mid = mid; this.late = false; return this.drawn = true; }
+  done(i, tier, mid) { this.shown = i; this.sharp = !SMALL(tier); this.mid = mid; this.late = false; return this.drawn = true; }
   get waiting() { return !this.v && (this.late || !this.sharp && !this.hi.dead && this.hi.has(this.k)); }
   sleep() { this.early = this.ran = false; this.lo?.stop(); this.hi?.stop(); }
 }
@@ -221,12 +223,14 @@ const seen = (el, f) => new IntersectionObserver(([e]) => f(e.isIntersecting), {
 // ---------- the square: eight photographs, 45 degrees and some hours apart ----------
 const HRS = [.4, 7.95, 10, 12, 14.2, 17.2, 19.8, 21.3, 24.4], hourAt = p => { const q = mod(p, 8), i = Math.floor(q); return HRS[i] + (HRS[i + 1] - HRS[i]) * (q - i); };
 const KEY = p => { const q = mod(p, 8); return q < 1.1 || q > 6.95 ? 'noche' : q < 3 ? 'levante' : q < 5 ? 'mediodia' : 'poniente'; };
+// upright phones see the buildings from further away, so that the words stand under them and not on them
+const FAR = { K: 1.2, lo: -1.4, hi: 1, H: 1.98, c: .05 }, phone = cv => innerWidth < 820 && Reel.tall(cv);
 function square(stage, start) {
-  const cv = $('.sq', stage), P = new Pano(cv, { span: 180, lat: [-25, 50], file: k => `${L.root}img/plaza/${String(k).replace('@', '-hd')}.webp?v=${L.v}` }), rng = $('.arc input', stage), dot = $('.arc .dot', stage), hr = $('.arc output', stage), txt = $$('[data-k]', stage), tabs = $$('[data-go]', stage);
+  const cv = $('.sq', stage), P = new Pano(cv, { span: 180, lat: [-25, 50], file: k => `${L.root}img/plaza/${String(k).replace('@', '-hd')}.webp?v=${L.v}`, low: phone(cv) && { lat: [-58, -22], file: k => `${L.root}img/plaza/${k}-g.webp?v=${L.v}` } }), rng = $('.arc input', stage), dot = $('.arc .dot', stage), hr = $('.arc output', stage), txt = $$('[data-k]', stage), tabs = $$('[data-go]', stage);
   const S = { p: start, to: start, aim: start, turn: 0, edge: 0, lock: false, touched: false, key: '', on: true, hand: false, v: 0, loose: false, back: false, w: 1 }; let raf = 0, held = false; const view = () => S.p + (S.aim - S.p) * S.turn;
-  const frame = () => { const A = cv.clientWidth / cv.clientHeight, C = cover(A, ...COVER.square); if (A >= 1) return C; return blend([-.825 * A, .825 * A, -.7, .95], C, S.edge); };   // edge: 1 = exactly the first picture of the walk
+  const frame = () => { const A = cv.clientWidth / cv.clientHeight, C = cover(A, ...COVER.square); if (A >= 1) return C; return blend(P.low && phone(cv) ? [-FAR.K * A, FAR.K * A, FAR.lo, FAR.hi] : [-.825 * A, .825 * A, -.7, .95], C, S.edge); };   // edge: 1 = exactly the first picture of the walk
   const draw = () => {
-    const at = view(), q = mod(at, 8), i = Math.floor(q), j = (i + 1) % 8, t = q - i, m = t * t * (3 - 2 * t); P.load(i); P.load(j);
+    const at = view(), q = mod(at, 8), i = Math.floor(q), j = (i + 1) % 8, t = q - i, m = t * t * (3 - 2 * t); P.load(i); P.load(j); S.skin?.();
     if (!S.seen) { const k = t > .5 ? j : i; if (!P.tex.has(k)) return; S.seen = true; cv.style.transition = 'opacity .5s'; setTimeout(() => { cv.style.transition = ''; }, 700); }   // the photograph under the opening picture first: a neighbour that arrives before it shows another hour
     if (P.draw(P.sharp(i), P.sharp(j), m, t * 45, (t - 1) * 45, frame())) cv.style.opacity = 1; if (S.p !== S.to || S.turn && S.turn < 1) P.stir(); else if (S.key !== '' && S.rested !== q) { S.rested = q; t ? P.rest(i, j) : P.rest(i); }
     const h = hourAt(S.hand ? S.to : at), up = (mod(h, 24) - 7.35) / 13.55, f = up >= 0 && up <= 1 ? up * Math.PI : Math.PI + mod(mod(h, 24) - 20.9, 24) / 10.45 * Math.PI, day = f <= Math.PI;
@@ -324,15 +328,19 @@ if (world) {
   // the camera sets off and stops softly, and in between the picture moves at one speed: "p" in reels.js, from render/pace.py
   const even = (name, x) => { const K = REELS[name]?.p; x = glide(clamp(x, 0, 1)); if (!K) return x; const n = K.length - 1, i = Math.min(n - 1, Math.floor(x * n)), u = x * n - i, m = j => j <= 0 ? K[1] - K[0] : j >= n ? K[n] - K[n - 1] : (K[j + 1] - K[j - 1]) / 2; return K[i] * (1 + 2 * u) * (1 - u) ** 2 + K[i + 1] * u * u * (3 - 2 * u) + m(i) * u * (1 - u) ** 2 + m(i + 1) * u * u * (u - 1); };
   const film = (name, f) => {   // f: the part of the reel that belongs to a place of the walk
-    const r = reel(name, cv); if (!r) return false; r.fresh = kick; r.way = dirn; const t = clamp(f(pos), 0, 1), busy = Reel.on === r && !r.v && r.settle(cut ? t : clamp(f(goal), 0, 1), cut || calm ? 0 : quiet, step), ok = r.draw(t); if (ok) { layer('fl'); tint(hue(name, r.pos / 4), top0); } else wait ||= performance.now(); return !ok || r.waiting || busy || quiet < 1; };   // true: ask again; until the first picture arrives the last one of the scene before stays, and it is the same view
+    const r = reel(name, cv); if (!r) return false; r.fresh = kick; r.way = dirn; const t = clamp(f(pos), 0, 1), busy = Reel.on === r && !r.v && r.settle(cut ? t : clamp(f(goal), 0, 1), cut || calm ? 0 : quiet, step), ok = r.draw(t); if (ok) { layer('fl'); tint(shade(name, r.pos / 4), top0); } else wait ||= performance.now(); return !ok || r.waiting || busy || quiet < 1; };   // true: ask again; until the first picture arrives the last one of the scene before stays, and it is the same view
   const glide = x => (x < .15 ? x * x / .3 : x > .85 ? .85 - (1 - x) ** 2 / .3 : x - .075) / .85;   // an even pace with a soft start and end: nightfall never hurries
   const sky = p => { const D = end() - REST - DAWN; return p < D ? NIGHT * (p - P5) / Math.max(.01, D - P5) : NIGHT + (1 - NIGHT) * (p - D) / DAWN; }, NIGHT = 40 / 179;   // render/walk.py: 40 pictures of night, then dawn
   const ui = (el, o) => { if (!el) return; el.style.opacity = o; el.style.visibility = o > .01 ? '' : 'hidden'; el.inert = o < (el === uiA ? .12 : .6); };
   let give = 1, hold = 1;   // how much of the sideways look counts: none where the scene joins the ones before and after, all of it in between. The hand and the scroll never pull against each other
-  const box = $('.pan', stage), size = () => { if (!box) return; const W = stage.clientWidth, H = stage.clientHeight, w = Math.max(W, H * 16 / 9), h = w * 9 / 16; box.style.width = w + 'px'; box.style.height = h + 'px'; box.style.top = (H - h) / 2 + 'px'; box.style.left = (W - w) / 2 + 'px'; };
+  const box = $('.pan', stage), size = () => { if (!box) return; const W = stage.clientWidth, H = stage.clientHeight, z = far() ? FAR.H / 1.32 : 1, w = z > 1 ? H * 16 / 9 / z : Math.max(W, H * 16 / 9), h = w * 9 / 16, up = z > 1 ? (FAR.c + FAR.H * 9 / 32 - .145 - 1.32 * 9 / 32) / (1.32 * 9 / 16) : 0; box.style.width = w + 'px'; box.style.height = h + 'px'; box.style.top = (z > 1 ? up * h : (H - h) / 2) + 'px';
+    for (const i of $$('img', box)) { i.style.width = i.style.height = z * 100 + '%'; i.style.left = (1 - z) * 50 + '%'; i.style.top = -up * 100 + '%'; } for (const i of $$('image', box)) for (const [k, v] of [['width', 3840 * z], ['height', 2160 * z], ['x', 1920 * (1 - z)], ['y', -2160 * up]]) i.setAttribute(k, v); box.style.left = (W - w) / 2 + 'px'; };
+  // on phones the pictures of the lit buildings reach beyond the frame that the windows are measured in
+  const far = () => phone(cv) && !!window.VideoDecoder && !!REELS[`${b}_out`]?.ml;
   const room16 = () => Math.max(0, (box.offsetWidth - stage.clientWidth) / 2), slide = () => { pan = clamp(pan, -room16(), room16()); panTo = clamp(panTo, -room16(), room16()); box.style.transform = `translateX(${(pan * hold).toFixed(1)}px)`; };
-  const night = () => { if (box && box.dataset.b !== b) { box.dataset.b = b; $$('image', box).forEach(i => i.setAttribute('href', `${L.root}img/end/${b}-1.webp?v=${L.v}`)); [0, 1].forEach(n => { $$('img', box)[n].src = `${L.root}img/end/${b}-${n}.webp?v=${L.v}`; }); const mine = b; box.ready = ''; Promise.all($$('img', box).map(q => q.decode())).then(() => { if (box.dataset.b === mine) { box.ready = mine; kick(); } }, () => { box.ready = mine; }); } };
-  const skin = () => { const q = mod(A.at(), 8), i = Math.floor(q); tint(mixed(hue(i), hue((i + 1) % 8), ease(q - i)), 0); };
+  const night = () => { const f = far() ? '-m' : '', mine = b + f; if (box && box.dataset.b !== mine) { box.dataset.b = mine; size(); $$('image', box).forEach(i => i.setAttribute('href', `${L.root}img/end/${b}-1${f}.webp?v=${L.v}`)); [0, 1].forEach(n => { $$('img', box)[n].src = `${L.root}img/end/${b}-${n}${f}.webp?v=${L.v}`; }); box.ready = ''; Promise.all($$('img', box).map(q => q.decode())).then(() => { if (box.dataset.b === mine) { box.ready = mine; kick(); } }, () => { box.ready = mine; }); } };
+  const skin = () => { const q = mod(A.at(), 8), i = Math.floor(q), e = A.S.edge, c = k => mixed(hue(k, 0), hue(k, 1), e); tint(mixed(c(i), c((i + 1) % 8), ease(q - i)), 0); }, shade = (name, i) => hue(far() && L.tone?.[name + '_m'] ? name + '_m' : name, i);
+  A.S.skin = () => { if (on === 'sq') skin(); };
   const scene = p => {
     // the words bring a soft shade with them, so they come and go over half a screen: faster reads as a change of light
     const f = (x, w) => ease(clamp(x / w, 0, 1)); ui(uiA, f(.36 - p, .36)); ui(uiB, f(p - P1 + .4, .5) * (full ? f(P2 - T.dusk + .5 - p, .6) : 1)); if (full) { ui(uiC, f(p - P3 + .42, .55) * f(P4 - .02 - p, .45)); ui(uiE, f(p - end() + REST, .45)); }
@@ -340,7 +348,7 @@ if (world) {
     A.S.lock = p > .02; A.S.edge = ease(clamp(p / TURN, 0, 1)); A.face(IDX[b], A.S.edge, p > TURN && KEY(A.S.p) !== b); stage.classList.toggle('inside', p > .3);
     if (p < P1) {
       if (p > .02) { reel(`${b}_in`, cv)?.load(true); if (p > .6) { if (room.S.b !== b) room.set(full ? SUNNY[MOMENT[b]] : { b, m: null, d: 'spring' }); room.S.end = 'arrive'; room.S.edge = 1; room.S.to = room.S.yaw = 0; room.start(); if (p > 1.4) room.P.fine(room.arr()); if (full && p > 2) reel(`${b}_out`, cv)?.load(); } }
-      if (p <= TURN) { if (on !== 'sq') A.now(); layer('sq'); A.draw(); skin(); return A.S.loose && A.S.w > 0; } else return film(`${b}_in`, x => even(`${b}_in`, (x - TURN) / (P1 - TURN)));
+      if (p <= TURN) { if (on !== 'sq') A.now(); layer('sq'); A.draw(); return A.S.loose && A.S.w > 0; } else return film(`${b}_in`, x => even(`${b}_in`, (x - TURN) / (P1 - TURN)));
     } else if (p < P2 || !full) {
       const x = p - P1, y = full ? P2 - p : 9; room.start(); if (full && room.S.b !== b) b = room.S.b;
       const eve = y < T.dusk; room.S.end = eve ? 'dusk' : 'arrive'; const e = 1 - (eve ? glide(y / T.dusk) : ease(clamp(x / .7, 0, 1))); room.S.edge = e; wanted = !room.ready();
@@ -349,7 +357,7 @@ if (world) {
     } else if (p < P3) {
       night(); if (p < P3 - .15) pan = panTo = 0; const wait =
       film(`${b}_out`, x => even(`${b}_out`, (x - P2) / T.out)); if (p > P2 + 2) reel(`${b}_up`, cv)?.load(true); if (!box.dataset.went && p > P3 - .15) { box.dataset.went = 1; box.dispatchEvent(new Event('arrive')); } return wait;
-    } else if (p < P4) { night(); const i = $$('img', box); hold = ease(clamp((p - P3) / .2, 0, 1)) * ease(clamp((P4 - p) / .35, 0, 1)); if (P4 - p < .3) box.dispatchEvent(new Event('leave')); if (box.ready === b && i.every(q => q.complete && q.naturalWidth)) layer('lit'); else if (film(`${b}_out`, () => 1)) return true; tint(hue(`${b}_out`, 99), top0); slide(); reel(`${b}_up`, cv)?.prime(); if (quiet === 1) { if (room.S.b !== b) room.set(SUNNY[MOMENT[b]]); room.start(); } if (Math.abs(pan - panTo) > .3) { pan += (panTo - pan) * .16; return true; } pan = panTo; }
+    } else if (p < P4) { night(); const i = $$('img', box); hold = ease(clamp((p - P3) / .2, 0, 1)) * ease(clamp((P4 - p) / .35, 0, 1)); if (P4 - p < .3) box.dispatchEvent(new Event('leave')); if (box.ready === box.dataset.b && i.every(q => q.complete && q.naturalWidth)) layer('lit'); else if (film(`${b}_out`, () => 1)) return true; tint(shade(`${b}_out`, 99), top0); slide(); reel(`${b}_up`, cv)?.prime(); if (quiet === 1) { if (room.S.b !== b) room.set(SUNNY[MOMENT[b]]); room.start(); } if (Math.abs(pan - panTo) > .3) { pan += (panTo - pan) * .16; return true; } pan = panTo; }
     else if (p < P5) { reel('sky', cv)?.load(true); return film(`${b}_up`, x => (x - P4) / T.up); }
     else return film('sky', x => sky(clamp(x, P5, end())));
   };
