@@ -9,48 +9,35 @@ const store = { get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } c
 const box = $('#unit');
 if (box) {
   const B = L.b, U = Sun.units(B), svg = $('.plan', box), st = { u: null, day: 'spring', hour: L.hour, room: null }; if (B === 'mediodia') st.day = 'winter';
-  const nm = r => L.rooms[r.t], hrs = n => `${String(n).replace('.', L.lang === 'en' ? '.' : ',')} h`;
-  const furn = r => { const { t, x, y, w, d } = r, R = (a, b, c, e, q = .06) => `<rect class="f" x="${a}" y="${b}" width="${c}" height="${e}" rx="${q}"/>`, back = y > 0, cx = x + w / 2;
-    if (t === 'main' || t === 'bed') { const bw = t === 'main' ? 1.8 : 1.4, by = back ? y + .2 : y + d - 2.3; return R(cx - bw / 2, by, bw, 2.05) + R(cx - bw / 2 + .1, back ? by + .1 : by + 1.55, bw / 2 - .15, .4) + R(cx + .05, back ? by + .1 : by + 1.55, bw / 2 - .15, .4); }
-    if (t === 'living' || t === 'loft') return R(x + .5, y + 3.1, 2.7, .95, .2) + R(x + .5, y + 1.1, .85, .85, .2) + `<circle class="f" cx="${x + 1.9}" cy="${y + 2.2}" r=".5"/>` + R(x + w - 1.9, y + 1, 1, 2.3) + (t === 'loft' ? R(x + w - 3.6, y + d - .8, 3.3, .6) : '');
-    if (t === 'kitchen') return R(x + .15, y + .15, w - .3, .6) + R(cx - 1, y + 1.9, 2, .9);
-    if (t === 'bath') return R(x + .15, y + d - .95, w - .3, .75, .3) + `<circle class="f" cx="${x + .5}" cy="${y + 1.2}" r=".25"/>` + R(x + w - .75, y + .9, .5, .7, .2);
-    if (t === 'dining') return R(cx - .5, y + 1.4, 1, 2.6); if (t === 'study') return R(x + .3, y + 1, .75, 1.8); if (t === 'dress') return R(x + .1, y + .1, .6, d - .2) + R(x + w - .7, y + .1, .6, d - .2); return ''; };
-  function base() {
-    const p = st.p = Sun.plan(st.u.type, B, st.u.m), T = Sun.B[B].terrace, Y = p.depth, VW = p.w + .8, VH = Y + T + 1.5;
-    svg.setAttribute('viewBox', `-.4 -.4 ${VW} ${VH}`); const px = Math.min(svg.clientWidth / VW, (parseFloat(getComputedStyle(svg).maxHeight) || 1e4) / VH), fs = clamp((innerWidth < 821 ? 11.5 : 14) / px, .3, 1);
-    svg.setAttribute('aria-label', `${L.flat} ${st.u.id}`);
-    // the plan is stored with y growing away from the facade; the picture puts the facade at the bottom
-    const door = r => { if (r.t === 'hall') return ''; const c = r.x + r.w * (r.y ? .78 : .22), y = r.y ? r.y : r.d; return `<path class="door" d="M${c - .42} ${y}h.84"/>`; };
-    const wins = p.rooms.flatMap(r => r.win.map(([a, c]) => { const y = r.y ? Y : 0; return `<path class="g" d="M${a} ${y}H${c}"/><path class="g2" d="M${a} ${y}H${c}"/>`; })).join('');
-    const lab = p.rooms.filter(r => Math.max(...nm(r).split(' ').map(q => q.length)) * fs * .56 < r.w - .15).map(r => { const words = nm(r), big = r.w > words.length * fs * .56 + .2, y = Y - (r.y + r.d * (r.t === 'hall' ? .5 : r.y ? .33 : .5)), x = r.x + r.w / 2; const ls = big ? [words] : words.split(' '); return ls.map((q, i) => `<text font-size="${fs}" x="${x}" y="${y + fs * .35 + i * fs * 1.1}">${q}</text>`).join(''); }).join('');
-    svg.innerHTML = `<g transform="translate(0 ${Y}) scale(1 -1)"><rect class="te" x="0" y="${-T}" width="${p.w}" height="${T}"/>` + p.rooms.map((r, i) => `<clipPath id="c${i}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.d}"/></clipPath><g data-r="${i}" role="button" tabindex="0" aria-label="${nm(r)}"><rect class="rm t-${r.t}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.d}"/>${furn(r)}</g>`).join('') + `<g id="rays" pointer-events="none"></g>` + p.rooms.map(r => `<rect class="w" pointer-events="none" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.d}"/>`).join('') + p.rooms.map(door).join('') + wins + `</g>${lab}<text font-size="${fs}" x="${p.w / 2}" y="${Y + T / 2 + fs * .35}">${L.rooms.terrace}</text>` +
-      `<g transform="translate(${p.w - .5} ${Y + T + .55})"><g transform="rotate(${-(Sun.B[B].face + 180)}) scale(.42)"><path d="M0-1 .55.8 0 .4-.55.8Z" fill="currentColor"/></g><text font-size="${fs}" x="-.75" y="${fs * .35}">N</text></g>`;
+  const nm = r => L.rooms[r.t], stage = box.closest('.stage'), sheet = $('.sheet', box), world = $('.world'), marks = $$('.near a, .ids a', stage), dec = L.lang === 'en' ? '.' : ',';
+  function base() {   // as large as the sheet allows; the names keep one size on the screen. A plan too wide for a phone slides sideways
+    const u = st.u, p = st.p = Sun.plan(u.type, B, u.m), W = sheet.clientWidth, H = sheet.clientHeight; if (!W || !H) return; const w = p.w + 3.2, h = p.depth + Sun.B[B].terrace + 2.6, px = Math.max(Math.min(W / w, H / h), Math.min(H / h, 21)), d = drawPlan(u, B, p, { names: L.rooms, unit: dec, fs: Math.min(.66, Math.max(.34, 13 / px)), terrace: 1, edge: u.x === 0 && !u.top ? 1 : -1 }), k = Math.max(Math.min(W / d.box[2], H / d.box[3]), Math.min(H / d.box[3], 21));
+    svg.setAttribute('viewBox', d.box.join(' ')); svg.style.width = Math.floor(d.box[2] * k) + 'px'; svg.style.height = Math.floor(d.box[3] * k) + 'px'; svg.setAttribute('aria-label', `${L.flat} ${u.id}`); svg.innerHTML = d.svg; sheet.classList.toggle('wide', d.box[2] * k > W + 2); mark();
   }
   function sun() {
-    const p = st.p; let lit = [];
-    $('#rays').innerHTML = p.rooms.map((r, i) => { const q = Sun.patches(B, r, st.day, st.hour); if (q.length) lit.push(nm(r)); const o = Sun.glow(B, r, st.day, st.hour).toFixed(3); return q.map(a => `<g clip-path="url(#c${i})" opacity="${o}"><polygon class="sun" points="${a.map(z => z.map(v => v.toFixed(2)).join()).join(' ')}"/></g>`).join(''); }).join('');
+    const p = st.p; let lit = []; const rays = $('.rays', svg);
+    const all = p.rooms.map((r, i) => { const q = Sun.patches(B, r, st.day, st.hour); if (q.length) lit.push(nm(r)); const o = Sun.glow(B, r, st.day, st.hour).toFixed(3); return q.map(a => `<g clip-path="url(#k${i})" opacity="${o}"><polygon class="sun" points="${a.map(z => z.map(v => v.toFixed(2)).join()).join(' ')}"/></g>`).join(''); }).join(''); if (rays) rays.innerHTML = all;
     const h = hhmm(st.hour); $('#ph').textContent = h; $('#pt').setAttribute('aria-valuetext', h); lit = [...new Set(lit)].map(q => q.toLowerCase());
     $('.now', box).textContent = Sun.pos(st.day, st.hour).alt < 0 ? fill(L.night, { h }) : lit.length ? fill(L.sunnow, { h, r: lit.join(', ') }) : fill(L.nosun, { h });
   }
-  function list() {
-    $('#rlh').textContent = fill(L.roomsL, { d: L.season[st.day] });
-    $('.rl', box).innerHTML = st.p.rooms.map((r, i) => [r, i]).filter(([r]) => r.t !== 'hall').map(([r, i]) => `<li><button type="button" data-r="${i}"><span>${nm(r)}, ${Math.round((r.w - .15) * (r.d - .15))} m²</span><b>${hrs(Sun.hours(B, r, st.day).n)}</b></button></li>`).join(''); mark();
-  }
-  const mark = () => $$('[data-r]', box).forEach(e => e.classList.toggle('on', st.room !== null && +e.dataset.r === st.room));
-  function show(id, move) {
-    const u = U.find(q => q.id === id) || U.find(q => q.s === 'o'); st.u = u; st.room = null; base(); sun(); list(); const p = st.p, free = u.s === 'o';
+  const mark = () => { $$('[data-r]', svg).forEach(e => e.classList.toggle('on', +e.dataset.r === st.room)); const r = st.p.rooms[st.room]; $('.tip', box).textContent = r ? fill(L.roomSun, { r: nm(r), n: String(Sun.hours(B, r, st.day).n).replace('.', dec), d: L.season[st.day] }) : L.tipR; };
+  function show(id) {
+    const u = U.find(q => q.id === id); if (!u) return; const p = Sun.plan(u.type, B, u.m), free = u.s === 'o'; st.u = u; st.room = null; box.hidden = false; stage.dispatchEvent(new CustomEvent('flat', { detail: u.id }));
     $('#un').textContent = `${u.top ? L.pent : L.flat} ${u.id}`; $('#us').className = 'st ' + u.s; $('#us').textContent = L.st[u.s];
-    $('.fx', box).textContent = [`${L.floor} ${u.f}`, `${p.beds} ${p.beds > 1 ? L.bedn : L.bed1}`, `${p.baths} ${p.baths > 1 ? L.bathn : L.bath1}`, `${p.area} ${L.usable}`, `${p.terrace} ${L.terr}`].join(' · ');
-    $('#go').hidden = !free; $('#gone').hidden = free; $$('.fac a').forEach(a => { const on = a.dataset.u === u.id; a.classList.toggle('on', on); a.setAttribute('aria-current', on); }); store.set('flat', { b: B, u: u.id });
-    if (move && innerWidth < 821) box.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' });
+    $('.fx', box).textContent = [`${L.floor} ${u.f}`, `${p.beds} ${p.beds > 1 ? L.bedn : L.bed1}`, `${p.baths} ${p.baths > 1 ? L.bathn : L.bath1}`, `${p.area}\u00a0${L.usable}`, `${p.terrace}\u00a0${L.terr}`].join(' · ');
+    $('#go').hidden = !free; $('#gone').hidden = free; $$('.near a, .ids a, .near image', stage).forEach(a => { const on = (a.dataset.u || a.dataset.g) === u.id; a.classList.toggle('on', on); if (a.dataset.u) a.setAttribute('aria-current', on); }); store.set('flat', { b: B, u: u.id }); base(); sun(); sheet.scrollLeft = 0;
   }
-  $$('.fac a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); show(a.dataset.u, 1); try { history.replaceState(null, '', '#p' + a.dataset.u); } catch {} }));
-  box.addEventListener('click', e => { const g = e.target.closest('[data-r]'); if (g) { st.room = +g.dataset.r === st.room ? null : +g.dataset.r; mark(); } });
+  const put = h => { try { history.replaceState(null, '', h || location.pathname + location.search); } catch {} };
+  const shut = back => { if (box.hidden) return; const id = st.u.id; box.hidden = true; stage.dispatchEvent(new CustomEvent('flat', { detail: '' })); $$('.near a, .ids a', stage).forEach(a => { a.classList.remove('on'); a.removeAttribute('aria-current'); }); put(''); if (back) $(`.ids [data-u="${id}"]`, stage)?.focus({ preventScroll: true }); };
+  marks.forEach(a => a.addEventListener('click', e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); show(a.dataset.u); put('#p' + a.dataset.u); $('#un').focus({ preventScroll: true }); }));
+  // a window under the pointer and its name in the list point at each other
+  for (const [t, v] of [['pointerover', 1], ['pointerout', 0]]) marks.forEach(a => a.addEventListener(t, e => { if (e.pointerType === 'mouse') marks.forEach(q => q.dataset.u === a.dataset.u && q.classList.toggle('hot', !!v)); }));
+  $('.x', box).onclick = () => shut(true); $('.near', stage).addEventListener('click', e => { if (!e.target.closest('a')) shut(); }); addEventListener('keydown', e => { if (e.key === 'Escape' && !$('dialog[open]')) shut(true); });
+  svg.addEventListener('click', e => { const g = e.target.closest('[data-r]'); if (g) { st.room = +g.dataset.r === st.room ? null : +g.dataset.r; mark(); } });
   svg.addEventListener('keydown', e => { if (/^(Enter| )$/.test(e.key) && e.target.dataset.r) { e.preventDefault(); st.room = +e.target.dataset.r; mark(); } });
-  $('#pt').addEventListener('input', e => { st.hour = +e.target.value; sun(); }); $(`#d-${st.day}`).checked = true; $$('[name=day]', box).forEach(r => r.addEventListener('change', () => { st.day = r.value; sun(); list(); }));
-  let bw = innerWidth; addEventListener('resize', () => { if (innerWidth !== bw) { bw = innerWidth; base(); sun(); mark(); } });
-  const hash = m => { const h = location.hash.match(/^#p(\w+)$/); show(h?.[1], 0); if (h && m) setTimeout(() => $('#planos').scrollIntoView(), 60); }; hash(1); addEventListener('hashchange', () => hash(1));
+  $('#pt').addEventListener('input', e => { st.hour = +e.target.value; sun(); }); $(`#d-${st.day}`).checked = true; $$('[name=day]', box).forEach(r => r.addEventListener('change', () => { st.day = r.value; sun(); mark(); }));
+  new ResizeObserver(() => { if (st.u && !box.hidden) { base(); sun(); } }).observe(sheet);
+  const hash = () => { const h = location.hash.match(/^#p(\w+)$/); if (!h || !U.some(q => q.id === h[1])) return; world.walk?.go(world.walk.PICK, false); show(h[1]); }; hash(); addEventListener('hashchange', hash);
 }
 
 // ---------- forms: price request (dialog) and viewing ----------

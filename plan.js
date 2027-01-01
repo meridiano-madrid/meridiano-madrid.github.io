@@ -1,0 +1,54 @@
+// The floor plan as an architect draws it: walls with their thickness, doors with their swing, glazing, furniture and sanitary ware to scale.
+// Every room keeps a strip without furniture, and its name is written there. Metres; the main facade is at the bottom. Returns { svg, box, w, h }.
+globalThis.drawPlan = (u, b, p, { names, unit, fs, terrace, edge }) => {
+  const D = p.depth, T = Sun.B[b].terrace, OUT = .3, IN = .12, n = v => +v.toFixed(3), dining = p.rooms.some(r => r.t === 'dining');
+  const rect = (x, y, w, h, r = 0, c = 'f') => `<rect class="${c}" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${r ? ` rx="${r}"` : ''}/>`, line = (d, c = 'l') => `<path class="${c}" d="${d}"/>`, disc = (x, y, r, c = 'f') => `<circle class="${c}" cx="${n(x)}" cy="${n(y)}" r="${n(r)}"/>`;
+  const door = r => r.x + (r.w < 1.5 ? .2 : .3), wide = r => r.w < 1.5 ? .72 : .84;   // where the opening in the wall to the hallway begins
+  // things: u from the left wall of the room, v from its outer wall towards the hallway
+  function things(r) {
+    const front = r.y === 0, Y = (v, h = 0) => front ? D - v - h : v, R = (u, v, w, h, q, c) => rect(r.x + u, Y(v, h), w, h, q, c), C = (u, v, q, c) => disc(r.x + u, Y(v), q, c), P = (...a) => line(a.map(([u, v], i) => `${i ? 'L' : 'M'}${n(r.x + u)} ${n(Y(v))}`).join('')), { t, w, d } = r;
+    const chair = (u, v) => R(u - .22, v - .22, .44, .44, .1), sofa = (u, v, h) => R(u, v, .95, h, .14) + R(u, v, .24, h, .1) + R(u + .24, v + .2, .71, (h - .4) / 2, .08) + R(u + .24, v + h / 2, .71, (h - .4) / 2, .08);
+    const hob = (u, v) => R(u, v, .52, .56, .04) + [[.15, .16], [.37, .16], [.15, .4], [.37, .4]].map(([a, c]) => C(u + a, v + c, .085, 'l')).join(''), sink = (u, v) => R(u + .08, v, .4, .62, .1) + C(u + .28, v + .31, .035, 'l');
+    const closet = (u, v, a, h) => { const flat = a > h, m = flat ? a : h, k = []; for (let q = .16; q < m - .05; q += .17) k.push(flat ? P([u + q, v + .12], [u + q + .04, v + h - .12]) : P([u + .12, v + q], [u + a - .12, v + q + .04])); return R(u, v, a, h) + k.join(''); };
+    if (t === 'main' || t === 'bed') {
+      const bw = t === 'main' ? 1.8 : 1.4, L = 2.05, u = w - L - .08, v = (front ? 1.75 : 1.4) + .5, k = u + L;
+      return (t === 'main' ? R(u - .45, v - .3, L + .1, bw + .6, .05, 'rug') : '') + R(u, v, L, bw, .06) + R(k - .5, v + .1, .4, bw / 2 - .15, .1) + R(k - .5, v + bw / 2 + .05, .4, bw / 2 - .15, .1) + P([k - .7, v], [k - .7, v + bw]) + P([k - .7, v + bw * .3], [k - 1.25, v]) + R(k - .42, v - .5, .42, .42, .04) + C(k - .21, v - .29, .12, 'l') + (v + bw + .5 < d - .62 ? R(k - .42, v + bw + .08, .42, .42, .04) + C(k - .21, v + bw + .29, .12, 'l') : '') + closet(1.35, d - .62, w - 1.42, .56);
+    }
+    if (t === 'living' || t === 'loft') {
+      const s = sofa(.12, 1.85, 2.3) + R(.75, 1.6, 2.3, 2.8, .05, 'rug') + R(1.6, 2.45, .6, 1.1, .08) + (w > 6.5 || t === 'loft' ? '' : ''), arm = (a, v) => R(a, v, .8, .8, .16) + R(a + .56, v, .24, .8, .1);
+      if (t === 'loft') return s + arm(2.55, 2.6) + R(w - .68, 1.5, .62, 4.4) + sink(w - .66, 2.1) + hob(w - .63, 3.5) + R(w - .68, 5.2, .62, .7) + R(w - 2.5, 2.2, .85, 2) + [2.55, 3.2, 3.85].map(v => C(w - 2.8, v, .19)).join('');
+      const table = dining ? arm(2.6, 1.8) + arm(2.6, 3.4) + R(w - 2.7, 1.8, 2.3, .95, .14) + R(w - 2.7, 1.8, 2.3, .24, .1) + R(w - 2.1, 3.1, 1.1, .6, .08) + R(w - .9, 3.9, .8, .8, .16) : [2.55, 3.2, 3.85].map(v => chair(w - 2.02, v) + chair(w - .62, v)).join('') + R(w - 1.8, 2.2, .96, 2, .05);
+      return s + (w > 6.6 && !dining ? arm(2.6, 2.6) : '') + table + R(1.7, d - .5, Math.min(2.6, w - 2.2), .42) + P([1.7 + Math.min(2.6, w - 2.2) / 2, d - .5], [1.7 + Math.min(2.6, w - 2.2) / 2, d - .08]);
+    }
+    if (t === 'kitchen') { const m = (w - .7) / 2; return R(w - .7, 1.45, .62, d - 1.55) + sink(w - .68, 1.75) + hob(w - .65, 2.75) + R(w - .7, d - .8, .62, .7) + P([w - .7, d - .8], [w - .08, d - .1]) + (w > 4.5 ? R(m - .5, 1.6, 1, 1.9) + [1.95, 2.55, 3.15].map(v => C(m - .78, v, .19)).join('') : C(m, 2.35, .5) + [[0, -.72], [0, .72], [-.72, 0], [.72, 0]].map(([a, v]) => C(m + a, 2.35 + v, .19)).join('')); }
+    if (t === 'bath') { const l = Math.min(1.75, w - .3), u = (w - l) / 2; return R(u, .16, l, .75, .06) + R(u + .09, .24, l - .18, .59, .26) + C(u + .3, .535, .035, 'l') + R(w - .3, 1.12, .2, .42, .04) + `<ellipse class="f" cx="${n(r.x + w - .5)}" cy="${n(Y(1.33))}" rx=".25" ry=".18"/>` + R(w - .6, 1.78, .5, .9, .04) + `<ellipse class="f" cx="${n(r.x + w - .34)}" cy="${n(Y(2.23))}" rx=".16" ry=".25"/>` + C(w - .16, 2.23, .03, 'l'); }
+    if (t === 'dress') return closet(.08, .12, .56, 2.45) + closet(w - .64, .12, .56, 2.45);
+    if (t === 'laundry') return [0, 1].filter(i => .12 + (i + 1) * .66 < w).map(i => R(.12 + i * .66, .14, .6, .62, .04) + C(.42 + i * .66, .47, .2)).join('') + R(w - .5, 1.1, .42, 1.2);
+    if (t === 'study') return R(w - .85, 1.9, .75, 1.7) + R(w - .5, 2.4, .1, .7) + chair(w - 1.2, 2.75) + R(1.4, d - .45, w - 1.5, .38) + [.5, 1, 1.5].filter(q => 1.4 + q < w - .2).map(q => P([1.4 + q, d - .45], [1.4 + q, d - .07])).join('') + R(.15, 2.2, .8, .8, .16) + R(.15, 2.2, .24, .8, .1);
+    if (t === 'dining') { const m = w / 2; return R(m - .5, 1.9, 1, 2.5, .05) + [2.3, 2.85, 3.4, 3.95].map(v => chair(m - .78, v) + chair(m + .78, v)).join('') + R(1.5, d - .5, w - 1.6, .42); }
+    return '';
+  }
+  // floors: boards along the light, tiles in the wet rooms
+  const floor = r => { const y = D - r.y - r.d, wet = /bath|laundry|kitchen/.test(r.t), k = [], s = wet ? .6 : .22; for (let q = s; q < r.w - .02; q += s) k.push(`M${n(r.x + q)} ${n(y)}v${n(r.d)}`); if (wet) for (let q = s; q < r.d - .02; q += s) k.push(`M${n(r.x)} ${n(y + q)}h${n(r.w)}`); return line(k.join(''), 'fl'); };
+  const H = 6.2, B = D - H, hall = D - 7.6;   // the two walls of the hallway on the page
+  const walls = [rect(-OUT, -OUT, p.w + 2 * OUT, OUT, 0, 'po'), rect(-OUT, D, p.w + 2 * OUT, OUT, 0, 'po'), rect(-OUT, 0, OUT, D, 0, 'po'), rect(p.w, 0, OUT, D, 0, 'po'), rect(0, B - IN / 2, p.w, IN, 0, 'po'), rect(0, hall - IN / 2, p.w, IN, 0, 'po'), ...p.rooms.filter(r => r.x > .01 && r.t !== 'hall').map(r => rect(r.x - IN / 2, D - r.y - r.d, IN, r.d, 0, 'po'))].join('');
+  const glass = p.rooms.flatMap(r => r.win.map(([a, c]) => { const y = r.y ? -OUT : D, m = (a + c) / 2; return rect(a, y, c - a, OUT, 0, 'gap') + line(`M${n(a)} ${y}h${n(c - a)}M${n(a)} ${n(y + OUT)}h${n(c - a)}`, 'gl') + (r.y ? line(`M${n(a)} ${n(y + OUT / 2)}h${n(c - a)}`, 'gb') : line(`M${n(a)} ${n(y + .1)}H${n(m + .1)}M${n(m - .1)} ${n(y + .2)}H${n(c)}`, 'gb')); })).join('');
+  const doors = p.rooms.filter(r => r.t !== 'hall').map(r => { const x = door(r), w = wide(r), y = r.y ? hall : B, s = r.y ? -1 : 1; return rect(x, y - IN / 2 - .01, w, IN + .02, 0, 'gap') + line(`M${n(x)} ${n(y)}v${n(s * w)}`, 'dr') + line(`M${n(x)} ${n(y + s * w)}A${w} ${w} 0 0 ${s > 0 ? 0 : 1} ${n(x + w)} ${n(y)}`, 'l'); }).join('');
+  const ex = edge > 0 ? p.w : -OUT, ey = hall + .28, way = edge > 0 ? 1 : -1, entry = rect(ex, ey, OUT, .9, 0, 'gap') + line(`M${n(edge > 0 ? p.w : 0)} ${n(ey)}h${n(-way * .9)}`, 'dr') + line(`M${n((edge > 0 ? p.w : 0) - way * .9)} ${n(ey)}A.9 .9 0 0 ${edge > 0 ? 0 : 1} ${n(edge > 0 ? p.w : 0)} ${n(ey + .9)}`, 'l') + `<path class="in" d="M${n(edge > 0 ? p.w + .42 : -.42)} ${n(ey + .45)}l${way * .42} -.24v.48z"/>`;
+  // terrace: decking, railing, planters and two long chairs where they fit
+  const ty = D + OUT, deck = []; for (let q = .15; q < T; q += .15) deck.push(`M0 ${n(ty + q)}h${p.w}`);
+  const bush = (x, y, w) => { let s = rect(x, y, w, .36, .04, 'pl'); for (let q = .16, i = 0; q < w - .05; q += .2, i++) s += disc(x + q, y + .18 + (i % 2 ? .05 : -.04), .13, 'lf'); return s; };
+  const out = rect(0, ty, p.w, T, 0, 'te') + line(deck.join(''), 'fl') + (T > 1.5 ? bush(.12, ty + T - .5, 1.8) + bush(p.w - 1.92, ty + T - .5, 1.8) + rect(p.w - 1.95, ty + .25, 1.75, .6, .08) + line(`M${n(p.w - 1.4)} ${n(ty + .25)}v.6`) : bush(.12, ty + .3, 1.1) + bush(p.w - 1.22, ty + .3, 1.1)) + line(`M0 ${n(ty)}V${n(ty + T)}H${p.w}V${n(ty)}M.07 ${n(ty)}V${n(ty + T - .07)}H${n(p.w - .07)}V${n(ty)}`, 'l');
+  // names, each in the strip that its room keeps free
+  const long = s => s.length * .54, label = (words, sub, x, y, w, max, lo = -99, hi = 99) => { const f = Math.min(max, (w - .2) / Math.max(...words.map(long), sub ? long(sub) * .9 : 0)); if (f < fs * .74) return ''; const rows = [...words.map(q => [q, f, 'nm']), ...(sub ? [[sub, f * .9, 'm2']] : [])], h = rows.length * f * 1.12; y = Math.max(lo + h / 2, Math.min(hi - h / 2, y)); return rows.map(([q, s, c], i) => `<text class="${c}" font-size="${n(s)}" x="${n(x)}" y="${n(y - h / 2 + f * 1.12 * i + f * .86)}">${q}</text>`).join(''); };
+  const names_ = p.rooms.map(r => {
+    const nm = names[r.t], m2 = `${Math.round((r.w - .15) * (r.d - .15))} m²`, front = r.y === 0, small = /bath|dress|laundry/.test(r.t), strip = r.t === 'hall' ? 0 : small ? r.t === 'laundry' ? 2.9 : 3.2 : front ? .85 : .72, y = r.t === 'hall' ? D - 6.9 : front ? D - strip : strip, one = r.t === 'hall' || long(nm) * fs < r.w - .25 || !nm.includes(' ');
+    const w = r.t === 'kitchen' ? r.w - .1 : r.w - .1; return label(one ? [nm] : nm.split(' ').reduce((a, q) => a.length < 2 ? [...a, q] : [a[0], `${a[1]} ${q}`], []), r.t === 'hall' ? '' : m2, r.x + r.w / 2, y, w, one ? fs : fs * .92, .08, D - .14);
+  }).join('') + label([names.terrace], '', p.w / 2, ty + T / 2, p.w - 4.4, Math.min(fs, T * .55));
+  // overall measures, as on any plan
+  const m = v => `${String(Math.round(v * 10) / 10).replace('.', unit)} m`, top = -OUT - .75, sd = -OUT - .75 - (edge > 0 ? 0 : .35), dims = line(`M0 ${top}H${p.w}M0 ${n(top - .15)}v.3M${p.w} ${n(top - .15)}v.3M${n(sd)} 0V${D}M${n(sd - .15)} 0h.3M${n(sd - .15)} ${D}h.3`, 'dm') + `<text class="m2" font-size="${n(fs * .9)}" x="${p.w / 2}" y="${n(top - .22)}">${m(p.w)}</text><text class="m2" font-size="${n(fs * .9)}" transform="translate(${n(sd - .22)} ${D / 2}) rotate(-90)">${m(D)}</text>`;
+  const north = `<g transform="translate(${n(sd - .05)} ${n(top - .05)}) rotate(${n(-(Sun.B[b].face + 180))})"><circle class="dm" r=".5"/><path class="in" d="M0-.44.2.12H-.2Z"/></g>`;
+  const x0 = sd - .3 - fs, y0 = top - .3 - fs, x1 = p.w + OUT + (edge > 0 ? 1 : .5), y1 = ty + T + .3;
+  const svg = `<defs>${p.rooms.map((r, i) => `<clipPath id="k${i}"><rect x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.d)}"/></clipPath>`).join('')}</defs>${out}` + p.rooms.map((r, i) => `<g data-r="${i}" role="button" tabindex="0" aria-label="${names[r.t]}">${rect(r.x, D - r.y - r.d, r.w, r.d, 0, 'rm')}${floor(r)}</g>`).join('') + `<g class="rays" pointer-events="none" transform="translate(0 ${D}) scale(1 -1)"></g><g pointer-events="none">${p.rooms.map(things).join('')}${walls}${glass}${doors}${entry}${names_}${dims}${north}</g>`;
+  return { svg, box: [x0, y0, x1 - x0, y1 - y0].map(n) };
+};

@@ -90,13 +90,13 @@ class Lens {   // the GPU side, one per canvas: keeps the last pictures and dist
     const VS = '#version 300 es\nin vec2 a;out vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}', sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw Error(g.getShaderInfoLog(o)); return o; };
     const prog = fs => { const p = g.createProgram(); g.attachShader(p, sh(g.VERTEX_SHADER, VS)); g.attachShader(p, sh(g.FRAGMENT_SHADER, '#version 300 es\nprecision highp float;precision highp sampler2D;in vec2 v;out vec4 o;' + fs)); g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); const u = {}; for (let i = g.getProgramParameter(p, g.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const n = g.getActiveUniform(p, i).name; u[n] = g.getUniformLocation(p, n); } return { p, u }; };
     this.copy = prog('uniform sampler2D A;void main(){o=texture(A,v);}');
-    this.one = prog('uniform sampler2D A;uniform vec2 win,cr;void main(){vec2 t=vec2((v.x-.5)*win.x+.5,.5-(v.y-.5)*win.y);o=vec4(texture(A,vec2((t.x-.5)*cr.x+.5,t.y)).rgb,1.);}');
-    this.two = prog(`uniform sampler2D A,B,ZA,ZB;uniform vec2 win,cra,crb;uniform vec3 da,db;uniform mat3 Ra,Rb;uniform vec4 la,lb;uniform vec3 S;const float K=9./16.;
+    this.one = prog('uniform sampler2D A;uniform vec2 win,cr;uniform float ox;void main(){vec2 t=vec2((v.x-.5)*win.x+.5+ox,.5-(v.y-.5)*win.y);o=vec4(texture(A,vec2((t.x-.5)*cr.x+.5,t.y)).rgb,1.);}');
+    this.two = prog(`uniform sampler2D A,B,ZA,ZB;uniform vec2 win,cra,crb;uniform vec3 da,db;uniform mat3 Ra,Rb;uniform vec4 la,lb;uniform vec3 S;uniform float X,ox;const float K=9./16.;
       float near(sampler2D Z,vec2 a,float m){float q=texelFetch(Z,ivec2(clamp(a,0.,.9999)*vec2(textureSize(Z,0))),0).r;return q*q*m;}
-      vec3 at(float w,vec3 r,vec3 d,vec4 l){vec3 p=r-d*w;p.z=max(p.z,1e-4);return vec3(p.x/p.z/l.x+.5,.5-(p.y/p.z-l.y)/l.x/K,w/p.z);}
+      vec3 at(float w,vec3 r,vec3 d,vec4 l){vec3 p=r-d*w;p.z=max(p.z,1e-4);return vec3((p.x/p.z-l.w)/l.x+.5,.5-(p.y/p.z-l.y)/l.x/K,w/p.z);}
       // walks along the line of sight of this pixel, from near to far, until it meets the first surface of the stored picture
       vec4 look(vec2 t,sampler2D I,sampler2D Z,vec3 d,mat3 R,vec4 l,vec2 cr){
-        vec3 r=vec3((t.x-.5)*S.x,S.y+(.5-t.y)*S.x*K,1.)*R,c=d*R,a=vec3(.5),g;float top=l.z*1.25,hit=top,e=1e6;bool in_=false;vec2 px=vec2(960.,540.);
+        vec3 r=vec3((t.x-.5)*S.x+X,S.y+(.5-t.y)*S.x*K,1.)*R,c=d*R,a=vec3(.5),g;float top=l.z*1.25,hit=top,e=1e6;bool in_=false;vec2 px=vec2(960.,540.);
         float n=clamp(ceil(length((at(top,r,c,l).xy-at(0.,r,c,l).xy)*px)*.8),3.,30.);
         for(float i=1.;i<=n;i++){float w=top*(1.-i/n);vec3 p=at(w,r,c,l);bool on=near(Z,p.xy,l.z)>=p.z;
           if(on&&!in_){float x=hit,y=w;for(int j=0;j<5;j++){float h=(x+y)*.5;vec3 m=at(h,r,c,l);if(near(Z,m.xy,l.z)>=m.z)y=h;else x=h;}
@@ -106,7 +106,7 @@ class Lens {   // the GPU side, one per canvas: keeps the last pictures and dist
         if(e>=1.5)for(int s=0;s<3;s++){float y=s==0?1e-5:s==1?top*.012:top*.04;for(int j=0;j<5;j++){g=at(y,r,c,l);y=clamp(near(Z,g.xy,l.z)*y/max(g.z,1e-12),1e-5,top);}
           g=at(y,r,c,l);vec3 f=at(near(Z,g.xy,l.z)*y/max(g.z,1e-12),r,c,l);float o=length((f.xy-g.xy)*2.*px);if(o<e){e=o;a=f;}if(e<1.5)break;}
         vec2 q=vec2((a.x-.5)*cr.x+.5,a.y);float ok=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);return vec4(texture(I,clamp(q,0.,1.)).rgb,(exp(-e*.7)+1e-3)*(ok+1e-4));}
-      void main(){vec2 t=vec2((v.x-.5)*win.x+.5,.5-(v.y-.5)*win.y);vec4 a=look(t,A,ZA,da,Ra,la,cra),b=look(t,B,ZB,db,Rb,lb,crb);float x=a.a*(1.-S.z),y=b.a*S.z;o=vec4(mix(a.rgb,b.rgb,y/(x+y)),1.);}`);
+      void main(){vec2 t=vec2((v.x-.5)*win.x+.5+ox,.5-(v.y-.5)*win.y);vec4 a=look(t,A,ZA,da,Ra,la,cra),b=look(t,B,ZB,db,Rb,lb,crb);float x=a.a*(1.-S.z),y=b.a*S.z;o=vec4(mix(a.rgb,b.rgb,y/(x+y)),1.);}`);
     const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     this.raw = this.tex(g.LINEAR); this.fb = g.createFramebuffer(); g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
   }
@@ -123,21 +123,21 @@ class Lens {   // the GPU side, one per canvas: keeps the last pictures and dist
   }
   far(key, bytes, w, h) { const g = this.g; if (!g || this.deep.has(key)) return; let t; if (this.deep.size >= 24) { const k = this.deep.keys().next().value; t = this.deep.get(k); this.deep.delete(k); g.deleteTexture(t); } t = this.tex(g.NEAREST); g.texImage2D(g.TEXTURE_2D, 0, g.R8, w, h, 0, g.RED, g.UNSIGNED_BYTE, bytes); this.deep.set(key, t); }
   bind(n, t, f) { const g = this.g; g.activeTexture(g.TEXTURE0 + n); g.bindTexture(g.TEXTURE_2D, t); }
-  begin(P) { const g = this.g, W = this.cv.width, H = this.cv.height, A = W / H; g.viewport(0, 0, W, H); g.useProgram(P.p); g.uniform2f(P.u.win, Math.min(1, A / (16 / 9)), Math.min(1, 16 / 9 / A)); }
+  begin(P) { const g = this.g, W = this.cv.width, H = this.cv.height, A = W / H; g.viewport(0, 0, W, H); g.useProgram(P.p); g.uniform2f(P.u.win, Math.min(1, A / (16 / 9)), Math.min(1, 16 / 9 / A)); g.uniform1f(P.u.ox, (this.lean || 0) * (1 - Math.min(1, A / (16 / 9))) / 2); }   // lean: -1 shows the left end of a picture wider than the window, 0 its middle
   crop(key) { return key.includes('.m') ? [3840 / 1620, 1] : [1, 1]; }
   still(key) { const g = this.g, q = g && this.pics.get(key); if (!q) return false; this.begin(this.one); this.bind(0, q.t); g.uniform1i(this.one.u.A, 0); g.uniform2f(this.one.u.cr, ...this.crop(key)); g.drawArrays(g.TRIANGLES, 0, 3); return true; }
-  between(ka, kb, za, zb, A, B, s) {   // A, B: camera and scale of each picture; s: where the view stands between them
+  between(ka, kb, za, zb, A, B, s) {   // A, B: camera, scale and sideways shift of each picture; s: where the view stands between them
     const g = this.g, q = g && [this.pics.get(ka), this.pics.get(kb), this.deep.get(za), this.deep.get(zb)]; if (!q || q.some(t => !t)) return false; const P = this.two, u = P.u, axes = c => { const h = c[3] * R, p = c[4] * R, f = [Math.sin(h) * Math.cos(p), Math.cos(h) * Math.cos(p), Math.sin(p)], r = [Math.cos(h), -Math.sin(h), 0]; return [r, [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]], f]; }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     for (const [k, t] of [[za, q[2]], [zb, q[3]]]) { this.deep.delete(k); this.deep.set(k, t); }
     const M = A.map((v, i) => v + (B[i] - v) * s), m = axes(M); this.begin(P); [q[0].t, q[1].t, q[2], q[3]].forEach((t, i) => { this.bind(i, t); g.uniform1i([u.A, u.B, u.ZA, u.ZB][i], i); });
-    for (const [C, d, r, l] of [[A, u.da, u.Ra, u.la], [B, u.db, u.Rb, u.lb]]) { const x = axes(C), D = [C[0] - M[0], C[1] - M[1], C[2] - M[2]]; g.uniform3f(d, ...m.map(v => dot(D, v))); g.uniformMatrix3fv(r, false, x.flatMap(v => m.map(w => dot(v, w)))); g.uniform4f(l, C[5], C[6], C[7], 0); }
-    g.uniform2f(u.cra, ...this.crop(ka)); g.uniform2f(u.crb, ...this.crop(kb)); g.uniform3f(u.S, M[5], M[6], s); g.drawArrays(g.TRIANGLES, 0, 3); return true;
+    for (const [C, d, r, l] of [[A, u.da, u.Ra, u.la], [B, u.db, u.Rb, u.lb]]) { const x = axes(C), D = [C[0] - M[0], C[1] - M[1], C[2] - M[2]]; g.uniform3f(d, ...m.map(v => dot(D, v))); g.uniformMatrix3fv(r, false, x.flatMap(v => m.map(w => dot(v, w)))); g.uniform4f(l, C[5], C[6], C[7], C[8] || 0); }
+    g.uniform2f(u.cra, ...this.crop(ka)); g.uniform2f(u.crb, ...this.crop(kb)); g.uniform3f(u.S, M[5], M[6], s); g.uniform1f(u.X, M[8] || 0); g.drawArrays(g.TRIANGLES, 0, 3); return true;
   }
 }
 class Track {   // one quality of one reel: decodes the pictures asked for, in the order asked
-  constructor(name, tier, out, has) { this.s = REELS[name][tier]; this.url = `${L.root}reel/${name}.${tier}.bin?v=${L.w[name]}`; this.tier = tier; this.out = out; this.stored = has; this.at = [0]; for (const n of this.s) this.at.push(this.at.at(-1) + n); this.got = 0; this.fed = -9; this.need = []; this.fly = new Map(); this.seq = 0; this.errs = 0; }
+  constructor(name, tier, out, has) { this.most = Reel.most[name]; this.s = REELS[name][tier]; this.url = `${L.root}reel/${name}.${tier}.bin?v=${L.w[name]}`; this.tier = tier; this.out = out; this.stored = has; this.at = [0]; for (const n of this.s) this.at.push(this.at.at(-1) + n); this.got = 0; this.fed = -9; this.need = []; this.fly = new Map(); this.seq = 0; this.errs = 0; }
   load() {
-    return this.ready ||= again(async () => { this.got = 0; const r = await fetch(this.url), all = this.at.at(-1); if (!r.ok) throw 0; this.buf = new Uint8Array(all); const rd = r.body.getReader(); speed.open(); try { for (;;) { const { done, value } = await rd.read(); if (done) break; speed.add(value.length); this.buf.set(value, this.got); this.got += value.length; this.pump(); } } finally { speed.shut(); } }).catch(() => { this.dead = true; });
+    return this.ready ||= again(async () => { this.got = 0; const all = this.at[Math.min(this.most || 1e9, this.s.length)], r = await fetch(this.url, this.most ? { headers: { range: `bytes=0-${all - 1}` } } : {}); if (!r.ok) throw 0; this.buf = new Uint8Array(all); const rd = r.body.getReader(); speed.open(); try { for (;;) { const { done, value } = await rd.read(); if (done) break; speed.add(value.length); const q = value.subarray(0, all - this.got); this.buf.set(q, this.got); this.got += q.length; this.pump(); if (this.got >= all) { rd.cancel().catch(() => {}); break; } } } finally { speed.shut(); } }).catch(() => { this.dead = true; });
   }
   has(i) { return !this.dead && i >= 0 && i < this.s.length && this.got >= this.at[i + 1]; }
   ask(list) { this.need = list; this.pump(); }
@@ -158,6 +158,7 @@ class Track {   // one quality of one reel: decodes the pictures asked for, in t
 // a download that breaks off is tried again; without this the walk would stay shut until the page is loaded anew
 const again = async f => { for (let n = 0; ; n++) try { return await f(); } catch (e) { if (n > 6) throw e; await new Promise(r => setTimeout(r, Math.min(8000, 400 * 2 ** n))); } };
 class Reel {
+  static most = {};   // name: how many pictures of it this page needs, when not all
   static tall(cv) { return innerWidth < 821 && cv.clientWidth / Math.max(1, cv.clientHeight) <= .75; }   // the upright pictures are 3:4 at the most; wider windows take the full ones
   constructor(name, cv) {
     const D = REELS[name]; this.name = name; this.cv = cv; this.n = D.n; this.f = D.f || Array.from({ length: D.lo.length }, (_, i) => i); this.shown = -1; this.sharp = false; this.pos = 0; this.off = 0; this.way = 1; this.dir = 1; this.lens = window.VideoDecoder && (cv.lens ||= new Lens(cv));
@@ -170,12 +171,12 @@ class Reel {
   away(k) { const [n, , i] = k.split('.'); if (n !== this.name) return 1e4; const d = (i - this.k) * this.dir; return d < -1 ? 40 - d : Math.abs(d); }   // pictures already passed go first
   load(full) {
     if (this.v) { if (!this.v.src) { this.v.src = `${L.root}reel/${this.name}.mp4?v=${L.w[this.name]}`; this.v.load(); } return; } this.lo.load(); if (full && !navigator.connection?.saveData) this.choose();
-    if (REELS[this.name].z) this.zr ||= again(() => Promise.all([fetch(`${L.root}reel/${this.name}.json?v=${L.w[this.name]}`).then(r => r.json()), fetch(`${L.root}reel/${this.name}.${this.zt}.bin?v=${L.w[this.name]}`).then(async r => { if (!r.ok) throw 0; const all = [], rd = r.body.getReader(); speed.open(); try { for (;;) { const { done, value } = await rd.read(); if (done) return new Blob(all).arrayBuffer(); speed.add(value.length); all.push(value); } } finally { speed.shut(); } })])).then(([c, z]) => { const p = this.small === 'ml' && c.pcam; this.cam = p || c.cam; this.m = p ? c.pm : c.m; this.zat = [0]; for (const n of c[this.zt]) this.zat.push(this.zat.at(-1) + n); this.zb = new Uint8Array(z); this.fresh?.(); }).catch(() => {});
+    if (REELS[this.name].z) this.zr ||= again(() => Promise.all([fetch(`${L.root}reel/${this.name}.json?v=${L.w[this.name]}`).then(r => r.json()), fetch(`${L.root}reel/${this.name}.${this.zt}.bin?v=${L.w[this.name]}`).then(async r => { if (!r.ok) throw 0; const all = [], rd = r.body.getReader(); speed.open(); try { for (;;) { const { done, value } = await rd.read(); if (done) return new Blob(all).arrayBuffer(); speed.add(value.length); all.push(value); } } finally { speed.shut(); } })])).then(([c, z]) => { const p = this.small === 'ml' && c.pcam; this.cam = p || c.cam; this.m = p ? c.pm : c.m; this.x = p ? c.px : c.x; this.zat = [0]; for (const n of c[this.zt]) this.zat.push(this.zat.at(-1) + n); this.zb = new Uint8Array(z); this.fresh?.(); }).catch(() => {});
   }
   choose() {   // 4K if it can be here in time, otherwise 1920x1080. The small pictures come first and tell how fast the line is
     return this.chosen ||= (async () => { if (this.fine === 'hi' && REELS[this.name].d) {
       let end = false; this.lo.ready.then(() => { end = true; }); while (!end && speed.last.length < 3) await new Promise(r => setTimeout(r, 60));
-      if (speed.now && this.hi.at.at(-1) / speed.now > PATIENCE) { this.fine = 'd'; this.hi = this.track('d'); }
+      if (speed.now && this.hi.at[Math.min(this.hi.most || 1e9, this.hi.s.length)] / speed.now > PATIENCE) { this.fine = 'd'; this.hi = this.track('d'); }
     } this.hi.load(); if (this.early) this.hi.ask(FIRST); this.fresh?.(); })();
   }
   prime() {   // while the visitor is looking at something else: the first pictures are decoded and drawn out of sight, because the first ones are slow, in Safari above all
@@ -199,7 +200,7 @@ class Reel {
     const cam = i => { const j = Math.floor(i), q = i - j, A = this.cam[j], B = this.cam[Math.min(j + 1, this.n - 1)]; return A.map((v, x) => v + (B[x] - v) * q); };
     for (const tier of [this.fine, this.small]) {
       const A = this.key(tier, a), B = this.key(tier, b); if (exact && l.still(A)) return this.done(a, tier, 0); if (!this.cam || exact || !l.pics.has(A) || !l.pics.has(B)) continue;
-      if (l.between(A, B, this.key('z', a), this.key('z', b), [...cam(F[a]), this.m[a]], [...cam(F[b]), this.m[b]], s)) return this.done(a + s, tier, 1);
+      if (l.between(A, B, this.key('z', a), this.key('z', b), [...cam(F[a]), this.m[a], this.x?.[a] || 0], [...cam(F[b]), this.m[b], this.x?.[b] || 0], s)) return this.done(a + s, tier, 1);
     }
     let best = null, far = 1e9; for (const q of l.pics.keys()) { const [nm, tier, i] = q.split('.'); if (nm !== this.name) continue; const e = Math.abs(i - a - s) + (SMALL(tier) ? .6 : 0); if (e < far) { far = e; best = q; } }   // nothing better yet: the nearest picture there is
     // a stored picture from far away would flash up as another place: what is on the screen stays until a near one is there
@@ -287,20 +288,23 @@ const EVENING = { levante: ['levante_summer_19.5', .55], mediodia: ['mediodia_su
 // on the home page each moment of the day has its building: the one with sun in the living room at that hour
 const SUNNY = { a: { b: 'levante', m: null, d: 'spring' }, b: { b: 'mediodia', m: 'b', d: 'winter' }, c: { b: 'poniente', m: null, d: 'spring' } }, MOMENT = { levante: 'a', mediodia: 'b', poniente: 'c' };
 function rooms(box, first, fixed) {
-  const cv = $('.rm', box.closest('.stage')), P = new Pano(cv, { span: 180, lat: [-45, 35], file: k => `${L.root}img/room/${k.replace('@', '-hd')}.webp?v=${L.v}` }), S = { ...(fixed ? { b: first, m: null, d: 'spring' } : SUNNY[MOMENT[first]]), edge: 0, end: '', yaw: 0, to: 0, mix: 1, lay: [], now: null }; let raf = 0, t0 = 0, was = 0, vis = false;
+  const cv = $('.rm', box.closest('.stage')), P = new Pano(cv, { span: 180, lat: [-45, 35], file: k => `${L.root}img/room/${k.replace('@', '-hd')}.webp?v=${L.v}` }), S = { ...(fixed ? { b: first, m: null, d: 'spring' } : SUNNY[MOMENT[first]]), edge: 0, end: '', own: 0, mine: false, room: 0, yaw: 0, to: 0, mix: 1, lay: [], now: null }; let raf = 0, t0 = 0, was = 0, vis = false;
+  // edge: how much of the arrival (or of dusk) is in the view. Once the visitor drags or picks a light, the room is theirs: own takes the arrival away little by little.
+  // room: 0 where the camera has just come in, 1 a little further on, so that going back always ends in the very picture of the way in
+  const edge = () => S.end === 'dusk' ? S.edge : S.edge * (1 - ease(S.own) * S.room), mine = () => { if (S.mine) return; S.mine = true; box.dispatchEvent(new Event('mine')); kick(); };
   const hour = () => S.m ? HOURS[S.m] : ARRIVE[S.b], arr = () => `${S.b}_spring_${ARRIVE[S.b]}`, dusk = () => `${S.b}_spring_${DUSK}`, key = () => !S.m ? `${S.b}_spring_${ARRIVE[S.b]}` : `${S.b}_${S.d}_${HOURS[S.m]}`, lit = b => Sun.patches(b, living(b), S.d, hour()).length > 0;
   const tail = k => { const b = k.split('_')[0]; return `${b}_spring_${S.end === 'dusk' ? DUSK : ARRIVE[b]}`; };   // what the camera arrives at or leaves from
-  const way = (k, w, eve = true) => { const e = S.edge * w, q = S.end === 'dusk' && EVENING[k.split('_')[0]]; if (!e || !S.end) return [k, k, 0]; const t = tail(k); if (!q || !eve || !P.tex.has(q[0])) return P.tex.has(t) ? [k, t, e] : [k, k, 0]; return e < q[1] ? [k, q[0], e / q[1]] : [q[0], P.tex.has(t) ? t : q[0], (e - q[1]) / (1 - q[1])]; };   // the two photographs to show now and how far between them
-  const frame = () => { const A = cv.clientWidth / cv.clientHeight, C = cover(A, ...COVER.room); if (A >= 1) return C; return blend([-.71 * A, .71 * A, -.98, .44], C, S.edge); }, lim = () => 89 - Math.atan(frame()[1]) / R;
+  const way = (k, w, eve = true) => { const e = edge() * w, q = S.end === 'dusk' && EVENING[k.split('_')[0]]; if (!e || !S.end) return [k, k, 0]; const t = tail(k); if (!q || !eve || !P.tex.has(q[0])) return P.tex.has(t) ? [k, t, e] : [k, k, 0]; return e < q[1] ? [k, q[0], e / q[1]] : [q[0], P.tex.has(t) ? t : q[0], (e - q[1]) / (1 - q[1])]; };   // the two photographs to show now and how far between them
+  const frame = () => { const A = cv.clientWidth / cv.clientHeight, C = cover(A, ...COVER.room); if (A >= 1) return C; return blend([-.71 * A, .71 * A, -.98, .44], C, edge()); }, lim = () => 89 - Math.atan(frame()[1]) / R;
   const draw = n => {
-    raf = 0; const dt = Math.min(80, n - was); was = n; S.yaw += (S.to - S.yaw) * (1 - Math.exp(-dt / 140)); const y = S.yaw * (1 - S.edge); if (Math.abs(S.to - S.yaw) < .02) S.yaw = S.to;
+    raf = 0; const dt = Math.min(80, n - was); was = n; S.yaw += (S.to - S.yaw) * (1 - Math.exp(-dt / 140)); if (S.own !== (S.mine ? 1 : 0)) { S.own = S.mine ? calm ? 1 : Math.min(1, S.own + dt / 700) : 0; rolling = n; } const y = S.yaw * (1 - edge()); if (Math.abs(S.to - S.yaw) < .02) S.yaw = S.to;
     // every choice is a layer that comes in over the one before, wherever the scroll is; each has its own way in and way out
     // q.w: how much of the light the camera arrives with counts. If that photograph comes later than the layer, it comes in little by little
     // q.eve: whether the way to dusk passes through the evening photograph. Decided only at the ends of that way, where it changes nothing on the screen, so that one that arrives half way never makes the light jump
     for (const q of S.lay) if (q.eve === undefined || S.edge < .02 || S.edge > .98) q.eve = P.tex.has(EVENING[q.k.split('_')[0]]?.[0]); for (const q of S.lay) q.w = !P.tex.has(tail(q.k)) ? 0 : !S.seen || S.edge < .02 ? 1 : Math.min(1, q.w + dt / 900); for (const q of S.lay) q.o = calm ? 1 : Math.max(q.o, Math.min(1, (n - q.t) / 850), S.end === 'dusk' ? (S.edge - .85) / .15 : 0); const full = S.lay.findLastIndex(q => q.o === 1); if (full > 0) S.lay.splice(0, full); S.mix = S.lay.every(q => q.o === 1) ? 1 : 0;
     P.keep = [...others(), ...S.lay.flatMap(q => [q.k, tail(q.k), EVENING[q.k.split('_')[0]]?.[0]])]; S.lay.forEach((q, i) => { const [ka, kb, m] = way(q.k, q.w, q.eve); if (P.draw(P.sharp(ka), P.sharp(kb), m, y, y, frame(), i ? ease(q.o) : 1)) S.drawn = true; });
     if (S.mix < 1) rolling = n; if (S.mix === 1 && S.now && S.now !== key()) show();
-    const idle = S.mix === 1 && S.to === S.yaw && S.lay.every(q => q.w === 1 || !P.tex.has(tail(q.k))), mark = `${S.now}${S.edge}`; if (!idle) { P.stir(); S.rested = ''; } else if (S.now && S.rested !== mark) { S.rested = mark; { const [ka, kb, m] = way(S.now, 1, S.lay.at(-1)?.eve); if (!fixed || S.mix === 1) P.rest(m > .5 ? kb : ka); } } if (vis && !idle) kick();
+    const idle = S.own === (S.mine ? 1 : 0) && S.mix === 1 && S.to === S.yaw && S.lay.every(q => q.w === 1 || !P.tex.has(tail(q.k))), mark = `${S.now}${edge()}`; if (!idle) { P.stir(); S.rested = ''; } else if (S.now && S.rested !== mark) { S.rested = mark; { const [ka, kb, m] = way(S.now, 1, S.lay.at(-1)?.eve); if (!fixed || S.mix === 1) P.rest(m > .5 ? kb : ka); } } if (vis && !idle) kick();
   };
   const kick = () => { raf ||= requestAnimationFrame(draw); };
   // what the three buttons show: here before anybody presses one, so that the light changes under the finger
@@ -313,9 +317,9 @@ function rooms(box, first, fixed) {
     $('.ans', box).textContent = fill(on.length === 1 && !fixed && alt > 0 ? T.one : a, o); $('.ans2', box).textContent = fill(hs.n ? T.day : T.day0, o);
     $$('[data-m]', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === S.m));
   };
-  const set = o => { Object.assign(S, o); if (o.d && o.d !== 'spring' && !S.m) S.m = { levante: 'a', mediodia: 'b', poniente: 'c' }[S.b]; if (S.m && S.d === 'spring') S.d = S.b === 'mediodia' ? 'winter' : 'summer'; say(); if (vis) { show().then(async () => { const b = S.b, go = async k => { if (k && S.b === b) await P.load(k); }; for (const k of others()) await go(k); await go(dusk()); if (!fixed) await go(EVENING[b]?.[0]); await go(arr()); if (fixed && S.m) P.load(`${S.b}_${S.d === 'summer' ? 'winter' : 'summer'}_${HOURS[S.m]}`); }); } };
-  $$('[data-m]', box).forEach(b => b.onclick = () => set(fixed ? { m: b.dataset.m } : SUNNY[b.dataset.m]));
-  drag(box, d => { const f = frame(); S.to = clamp(S.to - d * (f[1] - f[0]) / cv.clientWidth / R, -lim(), lim()); S.yaw = S.to; kick(); }, v => { S.to = clamp(S.to - v * 14, -lim(), lim()); kick(); });
+  const set = o => { Object.assign(S, o); if (o.d && o.d !== 'spring' && !S.m) S.m = { levante: 'a', mediodia: 'b', poniente: 'c' }[S.b]; if (S.m && S.d === 'spring') S.d = S.b === 'mediodia' ? 'winter' : 'summer'; say(); if (vis) { show().then(async () => { const b = S.b, go = async k => { if (k && S.b === b) await P.load(k); }; for (const k of others()) await go(k); await go(dusk()); if (!fixed) await go(EVENING[b]?.[0]); await go(arr()); }); } };
+  $$('[data-m]', box).forEach(b => b.onclick = () => { mine(); set(fixed ? { m: b.dataset.m } : SUNNY[b.dataset.m]); });
+  drag(box, d => { mine(); const f = frame(); S.to = clamp(S.to - d * (f[1] - f[0]) / cv.clientWidth / R, -lim(), lim()); S.yaw = S.to; kick(); }, v => { S.to = clamp(S.to - v * 14, -lim(), lim()); kick(); });
   P.onload = kick; new ResizeObserver(kick).observe(cv); say(); return { S, set, show, P, now: () => draw(performance.now()), ready: () => !!S.now && (!S.edge || P.tex.has(tail(S.now))), start() { if (!vis) { vis = true; set({}); P.load(arr()); } }, arr, dusk, stop() { vis = false; }, draw: kick, lit };
 }
 
@@ -325,7 +329,9 @@ if (world) {
   const stage = $('.stage', world), full = !!$('.ui.c', stage), cv = $('.fl', stage), uiA = $('.ui.a', stage), uiB = $('.ui.b', stage), uiC = $('.ui.c', stage), uiE = $('.ui.e', stage), start = { levante: 2, mediodia: 4, poniente: 6 }[L.b || 'levante'];
   const A = square(stage, start), room = rooms(uiB, L.b || 'levante', !full), sq = $('.sq', stage), rm = $('.rm', stage), IDX = { levante: 2, mediodia: 4, poniente: 6 };
   // lengths in screens: into the flat, stay, back out, stay among the lit windows, up into the night; the texts then pass before the sky until dawn
-  const T = { in: 3.7, home: full ? 2.7 : 1.5, dusk: 1.9, out: 3.7, lit: 1.6, up: .8 }, TURN = 1, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5; let b = L.b || 'levante', pos = -1, raf = 0, pan = 0, panTo = 0;
+  const T = { in: 3.7, home: full ? 2.7 : 3.4, dusk: 1.9, out: full ? 3.7 : 2.4, lit: 1.6, up: .8 }, TURN = 1, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5,
+    // the page of one building: out to the front of the terrace, a stay there, on into the square until the building stands at an angle, the choice of a flat, the end
+    V = P3 + 1.1, NEAR = V + 2, FIN = NEAR + 2.3, STOP = 80 / 149, PICK = NEAR + .5, uiD = $('.ui.d', stage), uiG = $('.ui.g', stage), uiP = $('.ui.p', stage); if (!full) Reel.most[`${L.b}_out`] = 84; let open = 0, openTo = 0; let b = L.b || 'levante', pos = -1, raf = 0, pan = 0, panTo = 0;
   const has = k => !!REELS[`${k}_in`], vh = () => stage.offsetHeight, at = () => (scrollY - world.offsetTop) / vh(), end = () => world.offsetHeight / vh() - 1, go = (p, soft = true) => scrollTo({ top: world.offsetTop + p * vh(), behavior: soft && !calm ? 'smooth' : 'instant' });
   stage.addEventListener('building', e => { if (full && e.detail === 'noche') { const f = () => { if (!A.still()) return later(f); if (at() > .05 || cut) return; night(); reel(`${b}_up`, cv)?.load(true); reel('lift', cv)?.prime(); }; Reel.soon?.sleep(); later(f, 300); } });   // the short way to the lit windows starts here
   stage.addEventListener('building', e => { if (full && e.detail !== 'noche' && (at() < .05 || A.S.loose) && has(e.detail)) { b = e.detail; if (at() < .05) Reel.soon?.sleep(); ahead(); } });
@@ -335,39 +341,47 @@ if (world) {
   // A scene that comes on does so over the one before, which goes a moment later: Safari shows a canvas or a picture that has just been uncovered some instants late, and what lies further down would flash up
   let on = 'sq', onAt = 0, wait = 0, shed = 0, top0 = 0; const ph = $('.ph', stage), E = { sq, rm, fl: cv };
   const bare = () => { for (const k in E) if (k !== on && !(k === 'fl' && on === 'lit')) E[k].style.opacity = 0; ph.style.visibility = on === 'sq' ? '' : 'hidden'; };
-  const layer = k => { if (k === on) { wait = 0; return; } const soft = (k === 'fl' || k === 'rm') && (wait && performance.now() - wait > 150 || on === 'fl' && Reel.on?.late), was = on; stage.dataset.soft = soft ? k : ''; on = k; onAt = performance.now(); wait = 0;
+  const layer = k => { if (k === on) { wait = 0; return; } const soft = (k !== 'sq') && (wait && performance.now() - wait > 150 || on === 'fl' && Reel.on?.late), was = on; stage.dataset.soft = soft ? k : ''; on = k; onAt = performance.now(); wait = 0;
     for (const q in E) E[q].style.zIndex = q === k ? 1 : 0; if (E[k]) E[k].style.opacity = 1; else E.fl.style.opacity = 1; if (box) { if (k === 'lit') { box.style.opacity = 1; box.style.zIndex = ''; } else if (k === 'sq') box.style.opacity = 0; else box.style.zIndex = -1; box.classList.toggle('all', k !== 'lit'); box.inert = k !== 'lit'; } clearTimeout(shed); shed = setTimeout(bare, soft ? 700 : 200); };
   // the camera sets off and stops softly, and in between the picture moves at one speed: "p" in reels.js, from render/pace.py
-  const even = (name, x) => { const K = REELS[name]?.p; x = glide(clamp(x, 0, 1)); if (!K) return x; const n = K.length - 1, i = Math.min(n - 1, Math.floor(x * n)), u = x * n - i, m = j => j <= 0 ? K[1] - K[0] : j >= n ? K[n] - K[n - 1] : (K[j + 1] - K[j - 1]) / 2; return K[i] * (1 + 2 * u) * (1 - u) ** 2 + K[i + 1] * u * u * (3 - 2 * u) + m(i) * u * (1 - u) ** 2 + m(i + 1) * u * u * (u - 1); };
+  const even = (name, x) => { return raw(name, glide(clamp(x, 0, 1))); }, raw = (name, x) => { const K = REELS[name]?.p; if (!K) return x; const n = K.length - 1, i = Math.min(n - 1, Math.floor(x * n)), u = x * n - i, m = j => j <= 0 ? K[1] - K[0] : j >= n ? K[n] - K[n - 1] : (K[j + 1] - K[j - 1]) / 2; return K[i] * (1 + 2 * u) * (1 - u) ** 2 + K[i + 1] * u * u * (3 - 2 * u) + m(i) * u * (1 - u) ** 2 + m(i + 1) * u * u * (u - 1); };
+  // the first part of a reel, up to t = STOP, at the same even pace
+  const part = (name, x) => { if (x >= 1) return STOP; let lo = 0, hi = 1; if (!part.u) { for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (raw(name, m) < STOP) lo = m; else hi = m; } part.u = lo; } return Math.min(STOP, raw(name, glide(clamp(x, 0, 1)) * part.u)); };
   const film = (name, f) => {   // f: the part of the reel that belongs to a place of the walk
     const r = reel(name, cv); if (!r) return false; r.fresh = kick; r.way = dirn; const t = clamp(f(pos), 0, 1), busy = Reel.on === r && !r.v && r.drawn && performance.now() - onAt > 180 && r.settle(cut ? t : clamp(f(goal), 0, 1), cut || calm ? 0 : quiet, step), ok = r.draw(t); if (ok) { layer('fl'); tint(shade(name, r.pos / 4), top0); } else wait ||= performance.now(); return !ok || r.waiting || busy || quiet < 1 || performance.now() - onAt < 220; };   // the view settles only once the canvas is surely on the screen (Safari shows it some instants late).   // true: ask again; until the first picture arrives the last one of the scene before stays, and it is the same view
   const glide = x => (x < .15 ? x * x / .3 : x > .85 ? .85 - (1 - x) ** 2 / .3 : x - .075) / .85;   // an even pace with a soft start and end: nightfall never hurries
   const sky = p => { const D = end() - REST - DAWN; return p < D ? NIGHT * (p - P5) / Math.max(.01, D - P5) : NIGHT + (1 - NIGHT) * (p - D) / DAWN; }, NIGHT = 40 / 179;   // render/walk.py: 40 pictures of night, then dawn
   const ui = (el, o) => { if (!el) return; el.style.opacity = o; el.style.visibility = o > .01 ? '' : 'hidden'; el.inert = o < (el === uiA ? .12 : .6); };
   let hold = 1;   // how much of the sideways look counts: none where the scene joins the ones before and after, all of it in between. The hand and the scroll never pull against each other
-  const box = $('.pan', stage), size = () => { if (!box) return; const W = stage.clientWidth, H = stage.clientHeight, z = far() ? FAR.H / 1.32 : 1, w = z > 1 ? H * 16 / 9 / z : Math.max(W, H * 16 / 9), h = w * 9 / 16, up = z > 1 ? (FAR.c + FAR.H * 9 / 32 - .145 - 1.32 * 9 / 32) / (1.32 * 9 / 16) : 0; box.style.width = w + 'px'; box.style.height = h + 'px'; box.style.top = (z > 1 ? up * h : (H - h) / 2) + 'px';
+  const box = $('.pan', stage), size = () => { if (!box) return; const W = stage.clientWidth, H = stage.clientHeight; if (!full) { const m = far(), A = m ? .75 : 16 / 9, w = Math.max(W, H * A), h = w / A; Object.assign(box.style, { width: w + 'px', height: h + 'px', left: (W - w) / (m ? 2 : 4) + 'px', top: (H - h) / 2 + 'px' }); $('svg', box).setAttribute('viewBox', m ? '0 0 1620 2160' : '0 0 3840 2160'); for (const i of $$('image', box)) { i.setAttribute('width', m ? 1620 : 3840); i.setAttribute('height', 2160); } $$('a[data-u]', box).forEach(a => { for (const q of [$('polygon', a), $(`#q${a.dataset.u} polygon`, box)]) q.setAttribute('points', m ? a.dataset.m : a.dataset.d); }); return; } const z = far() ? FAR.H / 1.32 : 1, w = z > 1 ? H * 16 / 9 / z : Math.max(W, H * 16 / 9), h = w * 9 / 16, up = z > 1 ? (FAR.c + FAR.H * 9 / 32 - .145 - 1.32 * 9 / 32) / (1.32 * 9 / 16) : 0; box.style.width = w + 'px'; box.style.height = h + 'px'; box.style.top = (z > 1 ? up * h : (H - h) / 2) + 'px';
     for (const i of $$('img', box)) { i.style.width = i.style.height = z * 100 + '%'; i.style.left = (1 - z) * 50 + '%'; i.style.top = -up * 100 + '%'; } for (const i of $$('image', box)) for (const [k, v] of [['width', 3840 * z], ['height', 2160 * z], ['x', 1920 * (1 - z)], ['y', -2160 * up]]) i.setAttribute(k, v); box.style.left = (W - w) / 2 + 'px'; };
   // on phones the pictures of the lit buildings reach beyond the frame that the windows are measured in
   // the lit windows are laid out behind everything else while the visitor stands still in the room: doing it on arrival would hold the camera up for a tenth of a second
   const under = () => { if (box && quiet === 1 && on === 'rm' && box.ready === box.dataset.b && box.style.opacity !== '1') { box.style.zIndex = -1; box.style.opacity = 1; } };
-  const far = () => phone(cv) && !!window.VideoDecoder && !!REELS[`${b}_out`]?.ml;
+  const far = () => phone(cv) && !!window.VideoDecoder && !!REELS[`${b}_${full ? 'out' : 'near'}`]?.ml;
   const room16 = () => Math.max(0, (box.offsetWidth - stage.clientWidth) / 2), slide = () => { pan = clamp(pan, -room16(), room16()); panTo = clamp(panTo, -room16(), room16()); box.style.transform = `translateX(${(pan * hold).toFixed(1)}px)`; };
-  const night = () => { const f = far() ? '-m' : '', mine = b + f; if (box && box.dataset.b !== mine) { box.dataset.b = mine; size(); $$('image', box).forEach(i => i.setAttribute('href', `${L.root}img/end/${b}-1${f}.webp?v=${L.v}`)); [0, 1].forEach(n => { $$('img', box)[n].src = `${L.root}img/end/${b}-${n}${f}.webp?v=${L.v}`; }); box.ready = ''; Promise.all($$('img', box).map(q => q.decode())).then(() => { if (box.dataset.b === mine) { box.ready = mine; kick(); } }, () => { box.ready = mine; }); } };
+  const night = () => { const f = far() ? '-m' : '', mine = b + f; if (box && box.dataset.b !== mine) { box.dataset.b = mine; size(); const dir = full ? 'end' : 'near'; $$('image', box).forEach(i => i.setAttribute('href', `${L.root}img/${dir}/${b}-1${f}.webp?v=${L.v}`)); [0, 1].forEach(n => { $$('img', box)[n].src = `${L.root}img/${dir}/${b}-${n}${f}.webp?v=${L.v}`; }); box.ready = ''; Promise.all($$('img', box).map(q => q.decode())).then(() => { if (box.dataset.b === mine) { box.ready = mine; kick(); } }, () => { box.ready = mine; }); } };
   const skin = () => { const q = mod(A.at(), 8), i = Math.floor(q), e = A.S.edge, c = k => mixed(hue(k, 0), hue(k, 1), e); tint(mixed(c(i), c((i + 1) % 8), ease(q - i)), 0); }, shade = (name, i) => hue(far() && L.tone?.[name + '_m'] ? name + '_m' : name, i);
   A.S.skin = () => { if (on === 'sq') skin(); };
-  const scene = p => {
+  const VEIL = .2, SHADE = .42, scene = p => {   // VEIL: the even shade under the words on the page of a building, as in style.css
     // the words bring a soft shade with them, so they come and go over half a screen: faster reads as a change of light
-    const f = (x, w) => ease(clamp(x / w, 0, 1)); ui(uiA, f(.36 - p, .36)); ui(uiB, f(p - P1 + .4, .5) * (full ? f(P2 - T.dusk + .5 - p, .6) : 1)); if (full) { ui(uiC, f(p - P3 + .42, .55) * f(P4 - .02 - p, .45)); ui(uiE, f(p - end() + REST, .45)); }
-    top0 = full && uiC.style.visibility !== 'hidden' ? .6 * uiC.style.opacity : 0;
+    const f = (x, w) => ease(clamp(x / w, 0, 1)); ui(uiA, f(.36 - p, .36)); ui(uiB, f(p - P1 + .4, .5) * (full ? f(P2 - T.dusk + .5 - p, .6) : f(P2 - T.dusk + .05 - p, .4))); if (full) { ui(uiC, f(p - P3 + .42, .55) * f(P4 - .02 - p, .45)); ui(uiE, f(p - end() + REST, .45)); } else { ui(uiD, f(p - P2 + T.dusk - .1, .45) * f(P2 - .1 - p, .4)); ui(uiG, f(p - P3 + .35, .4) * f(V - .05 - p, .35)); ui(uiP, f(p - NEAR + .3, .35) * f(FIN + .3 - p, .3)); ui(uiE, f(p - FIN - .35, .4)); }
+    top0 = full ? uiC.style.visibility !== 'hidden' ? .6 * uiC.style.opacity : 0 : VEIL * Math.max(uiB.style.opacity, uiD.style.opacity, 2 * uiG.style.opacity);
     A.S.lock = p > .02; A.S.edge = ease(clamp(p / TURN, 0, 1)); A.face(IDX[b], A.S.edge, p > TURN && KEY(A.S.p) !== b); stage.classList.toggle('inside', p > .3);
     if (p < P1) {
-      if (p > .02) { reel(`${b}_in`, cv)?.load(true); if (p > .6) { if (room.S.b !== b) room.set(full ? SUNNY[MOMENT[b]] : { b, m: null, d: 'spring' }); room.S.end = 'arrive'; room.S.edge = 1; room.S.to = room.S.yaw = 0; room.start(); if (p > 1.4) room.P.fine(room.arr()); if (full && p > 2) reel(`${b}_out`, cv)?.load(); } }
+      if (p > .02) { reel(`${b}_in`, cv)?.load(true); if (p > .6) { if (room.S.b !== b) room.set(full ? SUNNY[MOMENT[b]] : { b, m: null, d: 'spring' }); room.S.end = 'arrive'; room.S.edge = 1; room.S.own = room.S.room = 0; room.S.mine = false; room.S.to = room.S.yaw = 0; room.start(); if (p > 1.4) room.P.fine(room.arr()); if (p > 2) reel(`${b}_out`, cv)?.load(); } }
       if (p <= TURN) { if (on !== 'sq') A.now(); layer('sq'); A.draw(); return A.S.loose && A.S.w > 0; } else return film(`${b}_in`, x => even(`${b}_in`, (x - TURN) / (P1 - TURN)));
-    } else if (p < P2 || !full) {
-      const x = p - P1, y = full ? P2 - p : 9; room.start(); if (full && room.S.b !== b) b = room.S.b;
+    } else if (p < P2) {
+      const x = p - P1, y = P2 - p; room.S.room = ease(clamp(x / .5, 0, 1)); room.start(); if (full && room.S.b !== b) b = room.S.b;
       const eve = y < T.dusk; room.S.end = eve ? 'dusk' : 'arrive'; const e = 1 - (eve ? glide(y / T.dusk) : ease(clamp(x / .7, 0, 1))); room.S.edge = e; room.S.seen = on === 'rm'; wanted = !room.ready();
       // the light of that hour is not here yet: from outside, the scene before stays; inside, it comes little by little once it is here
-      if (wanted && on !== 'rm') { room.show(); wait ||= performance.now(); return true; } if (on !== 'rm') room.now(); if (y < 1 || x > .5) room.P.fine(room.dusk()); room.draw(); if (room.S.drawn) { layer('rm'); const k = `${b}_spring_`, e = room.S.edge, h = hue(room.S.now); tint(mixed(h, hue(k + (eve ? DUSK : ARRIVE[b])), e), 0); } if (full) { const o = reel(`${b}_out`, cv); o?.load(true); if (x > .3) o?.prime(); night(); under(); } return !room.S.drawn || wanted;
+      if (wanted && on !== 'rm') { room.show(); wait ||= performance.now(); return true; } if (on !== 'rm') room.now(); if (y < 1 || x > .5) room.P.fine(room.dusk()); room.draw(); if (room.S.drawn) { layer('rm'); const k = `${b}_spring_`, e = room.S.edge, h = hue(room.S.now); tint(mixed(h, hue(k + (eve ? DUSK : ARRIVE[b])), e), top0); } { const o = reel(`${b}_out`, cv); o?.load(true); if (x > .3) o?.prime(); night(); under(); } return !room.S.drawn || wanted;
+    } else if (!full) {
+      const nr = `${b}_near`; night(); if (cv.lens) cv.lens.lean = far() ? 0 : -.5 * ease(clamp((p - V) / (NEAR - V), 0, 1)); if (p < V) { if (p > P2 + .3) { reel(nr, cv)?.load(true); if (p > P3 - .1) reel(nr, cv)?.prime(); } return film(`${b}_out`, x => part(`${b}_out`, (x - P2) / T.out)); }
+      if (p < NEAR) return film(nr, x => even(nr, (x - V) / (NEAR - V)));
+      const i = $$('img', box), ready = box.ready === box.dataset.b && i.every(q => q.complete && q.naturalWidth); if (!ready && on === 'sq') { wait ||= performance.now(); return true; } if (ready) layer('lit'); else if (film(nr, () => 1)) return true;
+      // the picture gets a little darker, the lights of the neighbours go out and only the free flats of this building keep theirs. A flat is open: the other lights go out and the whole picture gets darker, evenly; both let go before the camera moves again
+      open = calm ? openTo : open + clamp(openTo - open, -step / 600, step / 600); const o = ease(open) * f(p - NEAR, .3), come = f(p - NEAR, .3), last = +uiE.style.opacity, d = Math.max(SHADE * come, .64 * o, .64 * last); i[1].style.opacity = 1 - come; $('svg', box).style.opacity = come * (1 - last); $('.dim', box).style.opacity = d; tint(shade(nr, 99), d); return open !== openTo;
     } else if (p < P3) {
       night(); if (p < P3 - .15) pan = panTo = 0; const wait =
       film(`${b}_out`, x => even(`${b}_out`, (x - P2) / T.out)); if (p > P2 + 2) reel(`${b}_up`, cv)?.load(true); if (!box.dataset.went && p > P3 - .15) { box.dataset.went = 1; box.dispatchEvent(new Event('arrive')); } return wait;
@@ -403,18 +417,22 @@ if (world) {
     ui(uiC, ease(clamp((c.u - .78) / .22, 0, 1)));
     if (c.u >= 1) { cut = null; for (const e of ['wheel', 'touchmove']) removeEventListener(e, still); go(P3 + T.lit * .4, false); pos = goal = at(); vel = 0; }
   };
+  stage.addEventListener('flat', e => { openTo = e.detail ? 1 : 0; stage.classList.toggle('flat', !!e.detail); kick(); });
+  // the visitor uses the room while the camera has only just come in: the page goes on a little, to where the room is all theirs
+  uiB.addEventListener('mine', () => { const x = at() - P1; if (x < .5 && x > -.6) go(P1 + .5); });
   addEventListener('scroll', kick, { passive: true }); reshape(cv); addEventListener('resize', () => { size(); slideSafe(); reshape(cv); if (Reel.on) Reel.on.shown = -1; kick(); }); const slideSafe = () => box && slide(); size(); kick();
   const warm = () => reel(`${b}_in`, cv)?.load(); document.readyState === 'complete' ? setTimeout(warm, 600) : addEventListener('load', () => setTimeout(warm, 600)); for (const e of ['pointermove', 'touchstart', 'scroll']) addEventListener(e, () => { reel(`${b}_in`, cv)?.load(true); if (!keen) { keen = true; ahead(); } }, { once: true, passive: true });
   $$('[data-enter]', stage).forEach(q => q.onclick = e => { e.preventDefault(); travel(P1 + .45, 5200); });
   // a click plays the walk at walking pace; any touch of the wheel or finger takes over
   function travel(to, ms) { if (calm) return go(to, false); const y0 = at(), t0 = performance.now(), my = ++run; const step = n => { if (my !== run) return; const t = Math.min(1, (n - t0) / ms); scrollTo({ top: world.offsetTop + (y0 + (to - y0) * ease(t)) * vh(), behavior: 'instant' }); if (t < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); } let run = 0; for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) addEventListener(e, () => run++, { passive: true });
+  if (!full) $$('a[href="#planos"]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); travel(PICK, 7500); }));
   if (full) {
     const flats = to => { const w = $('#want'); if (to) { w.elements.b.value = to; w.dispatchEvent(new Event('change')); } travel(P3 + T.lit * .4, 5600); };
     $('[data-flats]', uiB).onclick = () => { const k = room.S.b; b = k; flats(k); }; $$('a[href$="#disponibilidad"]').forEach(a => a.addEventListener('click', e => { if (a.pathname !== location.pathname) return; e.preventDefault(); if (uiA.contains(a) && !calm && REELS.lift) return short(); travel(P3 + T.lit * .4, at() > P2 - .5 ? 2600 : 8000); }));
     drag(box, d => { panTo = pan = clamp(pan + d / Math.max(.3, hold), -room16(), room16()); kick(); }, v => { panTo = clamp(pan + v * 220, -room16(), room16()); kick(); }); world.addEventListener('look', e => { const k = { levante: 1, mediodia: 0, poniente: -1 }[e.detail]; panTo = clamp(k * box.offsetWidth * .305, -room16(), room16()); kick(); });
   }
   uiB.addEventListener('click', e => { const t = e.target.closest('[data-m]'), t0 = performance.now(); if (!t || at() >= P1 && pos >= P1) return; e.stopPropagation(); go(P1 + .3); const w = () => { if (at() >= P1 && pos >= P1) t.click(); else if (performance.now() - t0 < 2500) requestAnimationFrame(w); }; w(); }, true);
-  world.style.setProperty('--p5', P5); world.style.setProperty('--p3', P3); world.walk = { P1, P2, P3, P4, P5, go, get reel() { return Reel.on; }, get pos() { return pos; }, end };
+  world.style.setProperty('--p5', P5); world.style.setProperty('--p3', P3); world.walk = { P1, P2, P3, P4, P5, V, NEAR, FIN, PICK, go, get reel() { return Reel.on; }, get pos() { return pos; }, end };
 }
 
 // ---------- lit windows: every light is a flat for sale ----------
