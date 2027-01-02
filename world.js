@@ -312,7 +312,7 @@ function rooms(box, first, fixed) {
   const show = async () => { const k = key(), late = S.now && k !== S.now && !P.tex.has(k); if (late) { asked++; P.hot = k; } if (S.end) P.load(tail(k)); await P.load(k).finally(() => { if (late) asked--; }); if (k !== key() || k === S.now || S.lay.length > 2) return kick(); S.now = k; S.lay.push({ k, o: S.lay.length ? 0 : 1, w: P.tex.has(tail(k)) ? 1 : 0, t: performance.now() }); kick(); };   // with three on their way the last one waits
   const say = () => {
     const h = hhmm(hour()), on = BS.filter(lit), off = BS.filter(b => !lit(b)), nm = a => join(a.map(b => L.names[b])), alt = Sun.pos(S.d, hour()).alt, s = L.season2[S.d], T = L.game, hs = Sun.hours(S.b, living(S.b), S.d);
-    if (!fixed) { const k = MOMENT[S.b]; $('.ans', box).textContent = fill(T['sun' + k.toUpperCase()], { b: L.names[S.b], s: S.d === 'winter' ? T.monthW : T.monthS, f: hhmm(hs.from), t: hhmm(hs.to) }); $$('[data-m]', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === k)); return; }
+    if (!fixed) { const k = MOMENT[S.b]; const own = $('a[data-flats]', box); own.href = JSON.parse(own.dataset.flats)[S.b]; $('.ans', box).textContent = fill(T['sun' + k.toUpperCase()], { b: L.names[S.b], s: S.d === 'winter' ? T.monthW : T.monthS, f: hhmm(hs.from), t: hhmm(hs.to) }); $$('[data-m]', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === k)); return; }
     let a; if (fixed) a = alt < 0 ? T.dark : lit(S.b) ? T.hereYes : T.hereNo; else a = alt < 0 ? T.dark : !on.length ? T.none : off.length ? T.some : T.all; const o = { h, s, on: nm(on), off: nm(off), b: L.names[S.b], n: num(hs.n), f: hhmm(hs.from), t: hhmm(hs.to) };
     $('.ans', box).textContent = fill(on.length === 1 && !fixed && alt > 0 ? T.one : a, o); $('.ans2', box).textContent = fill(hs.n ? T.day : T.day0, o);
     $$('[data-m]', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.m === S.m));
@@ -327,19 +327,20 @@ function rooms(box, first, fixed) {
 const world = $('.world');
 if (world) {
   const stage = $('.stage', world), full = !!$('.ui.c', stage), cv = $('.fl', stage), uiA = $('.ui.a', stage), uiB = $('.ui.b', stage), uiC = $('.ui.c', stage), uiE = $('.ui.e', stage), start = { levante: 2, mediodia: 4, poniente: 6 }[L.b || 'levante'];
-  const A = square(stage, start), room = rooms(uiB, L.b || 'levante', !full), sq = $('.sq', stage), rm = $('.rm', stage), IDX = { levante: 2, mediodia: 4, poniente: 6 };
+  // the page of one building has no square and no day in the room: that walk, with the building that has the best sun at each hour, is the home page
+  const A = full ? square(stage, start) : { S: {}, still: () => true, holding: () => false, face() {} }, room = full ? rooms(uiB, 'levante', false) : { S: {} }, sq = $('.sq', stage), rm = $('.rm', stage), IDX = { levante: 2, mediodia: 4, poniente: 6 };
   // lengths in screens: into the flat, stay, back out, stay among the lit windows, up into the night; the texts then pass before the sky until dawn
-  const T = { in: 3.7, home: full ? 2.7 : 3.4, dusk: 1.9, out: full ? 3.7 : 2.4, lit: 1.6, up: .8 }, TURN = 1, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5,
-    // the page of one building: out to the front of the terrace, a stay there, on into the square until the building stands at an angle, the choice of a flat, the end
+  const T = { in: full ? 3.7 : 0, home: full ? 2.7 : 0, dusk: 1.9, out: full ? 3.7 : 2.9, lit: 1.6, up: .8 }, TURN = 1, P1 = T.in, P2 = P1 + T.home, P3 = P2 + T.out, P4 = P3 + T.lit, P5 = P4 + T.up, DAWN = 3.4, REST = .5,
+    // the page of one building: it starts in its living room at nightfall, then out to the front of the terrace, a stay there, on into the square until the building stands at an angle, the choice of a flat, the end
     V = P3 + 1.1, NEAR = V + 2, FIN = NEAR + 2.3, STOP = 80 / 149, PICK = NEAR + .5, uiD = $('.ui.d', stage), uiG = $('.ui.g', stage), uiP = $('.ui.p', stage); if (!full) Reel.most[`${L.b}_out`] = 84; let open = 0, openTo = 0; let b = L.b || 'levante', pos = -1, raf = 0, pan = 0, panTo = 0;
   const has = k => !!REELS[`${k}_in`], vh = () => stage.offsetHeight, at = () => (scrollY - world.offsetTop) / vh(), end = () => world.offsetHeight / vh() - 1, go = (p, soft = true) => scrollTo({ top: world.offsetTop + p * vh(), behavior: soft && !calm ? 'smooth' : 'instant' });
   stage.addEventListener('building', e => { if (full && e.detail === 'noche') { const f = () => { if (!A.still()) return later(f); if (at() > .05 || cut) return; night(); reel(`${b}_up`, cv)?.load(true); reel('lift', cv)?.prime(); }; Reel.soon?.sleep(); later(f, 300); } });   // the short way to the lit windows starts here
   stage.addEventListener('building', e => { if (full && e.detail !== 'noche' && (at() < .05 || A.S.loose) && has(e.detail)) { b = e.detail; if (at() < .05) Reel.soon?.sleep(); ahead(); } });
   stage.addEventListener('home', () => { const y0 = at(), t0 = performance.now(); if (calm) { A.S.back = false; return go(0, false); } const step = n => { if (!A.S.back) return; const t = clamp((n - t0) / 450, 0, 1); go(y0 * (1 - ease(t)), false); if (t < 1) requestAnimationFrame(step); else A.S.back = false; }; requestAnimationFrame(step); });
   for (const e of ['wheel', 'touchmove', 'keydown']) addEventListener(e, () => { if (!A.holding()) A.S.back = false; }, { passive: true });
-  let keen = false, soon = 0; const later = (f, ms = 200) => { clearTimeout(soon); soon = setTimeout(f, ms); }, ahead = () => { const f = () => { if (at() > .05) return; if (!A.still()) return later(f); const r = reel(`${b}_in`, cv); if (!keen) return r?.load(); r?.prime(); if (!full) return; if (room.S.b !== b) room.set(SUNNY[MOMENT[b]]); room.P.load(room.arr()).then(() => { if (at() < .05) room.P.fine(room.arr()); }); }; later(f, 500); };   // nothing of it while the square turns; the visitor is here and still: get the way in ready
+  const first = () => `${b}_${full ? 'in' : 'out'}`; let keen = false, soon = 0; const later = (f, ms = 200) => { clearTimeout(soon); soon = setTimeout(f, ms); }, ahead = () => { const f = () => { if (at() > .05) return; if (!A.still()) return later(f); const r = reel(first(), cv); if (!keen) return r?.load(); r?.prime(); if (!full) return; if (room.S.b !== b) room.set(SUNNY[MOMENT[b]]); room.P.load(room.arr()).then(() => { if (at() < .05) room.P.fine(room.arr()); }); }; later(f, 500); };   // nothing of it while the square turns; the visitor is here and still: get the way in ready
   // A scene that comes on does so over the one before, which goes a moment later: Safari shows a canvas or a picture that has just been uncovered some instants late, and what lies further down would flash up
-  let on = 'sq', onAt = 0, wait = 0, shed = 0, top0 = 0; const ph = $('.ph', stage), E = { sq, rm, fl: cv };
+  let on = 'sq', onAt = 0, wait = 0, shed = 0, top0 = 0; const ph = $('.ph', stage), E = full ? { sq, rm, fl: cv } : { fl: cv };
   const bare = () => { for (const k in E) if (k !== on && !(k === 'fl' && on === 'lit')) E[k].style.opacity = 0; ph.style.visibility = on === 'sq' ? '' : 'hidden'; };
   const layer = k => { if (k === on) { wait = 0; return; } const soft = (k !== 'sq') && (wait && performance.now() - wait > 150 || on === 'fl' && Reel.on?.late), was = on; stage.dataset.soft = soft ? k : ''; on = k; onAt = performance.now(); wait = 0;
     for (const q in E) E[q].style.zIndex = q === k ? 1 : 0; if (E[k]) E[k].style.opacity = 1; else E.fl.style.opacity = 1; if (box) { if (k === 'lit') { box.style.opacity = 1; box.style.zIndex = ''; } else if (k === 'sq') box.style.opacity = 0; else box.style.zIndex = -1; box.classList.toggle('all', k !== 'lit'); box.inert = k !== 'lit'; } clearTimeout(shed); shed = setTimeout(bare, soft ? 700 : 200); };
@@ -365,8 +366,8 @@ if (world) {
   A.S.skin = () => { if (on === 'sq') skin(); };
   const VEIL = .2, SHADE = .42, scene = p => {   // VEIL: the even shade under the words on the page of a building, as in style.css
     // the words bring a soft shade with them, so they come and go over half a screen: faster reads as a change of light
-    const f = (x, w) => ease(clamp(x / w, 0, 1)); ui(uiA, f(.36 - p, .36)); ui(uiB, f(p - P1 + .4, .5) * (full ? f(P2 - T.dusk + .5 - p, .6) : f(P2 - T.dusk + .05 - p, .4))); if (full) { ui(uiC, f(p - P3 + .42, .55) * f(P4 - .02 - p, .45)); ui(uiE, f(p - end() + REST, .45)); } else { ui(uiD, f(p - P2 + T.dusk - .1, .45) * f(P2 - .1 - p, .4)); ui(uiG, f(p - P3 + .35, .4) * f(V - .05 - p, .35)); ui(uiP, f(p - NEAR + .3, .35) * f(FIN + .3 - p, .3)); ui(uiE, f(p - FIN - .35, .4)); }
-    top0 = full ? uiC.style.visibility !== 'hidden' ? .6 * uiC.style.opacity : 0 : VEIL * Math.max(uiB.style.opacity, uiD.style.opacity, 2 * uiG.style.opacity);
+    const f = (x, w) => ease(clamp(x / w, 0, 1)); ui(uiA, f(.36 - p, .36)); ui(uiB, f(p - P1 + .4, .5) * (full ? f(P2 - T.dusk + .5 - p, .6) : f(P2 - T.dusk + .05 - p, .4))); if (full) { ui(uiC, f(p - P3 + .42, .55) * f(P4 - .02 - p, .45)); ui(uiE, f(p - end() + REST, .45)); } else { ui(uiD, f(1.15 - p, .45)); ui(uiG, f(p - P3 + .35, .4) * f(V - .05 - p, .35)); ui(uiP, f(p - NEAR + .3, .35) * f(FIN + .3 - p, .3)); ui(uiE, f(p - FIN - .35, .4)); }
+    top0 = full ? uiC.style.visibility !== 'hidden' ? .6 * uiC.style.opacity : 0 : VEIL * Math.max(uiD.style.opacity, 2 * uiG.style.opacity);
     A.S.lock = p > .02; A.S.edge = ease(clamp(p / TURN, 0, 1)); A.face(IDX[b], A.S.edge, p > TURN && KEY(A.S.p) !== b); stage.classList.toggle('inside', p > .3);
     if (p < P1) {
       if (p > .02) { reel(`${b}_in`, cv)?.load(true); if (p > .6) { if (room.S.b !== b) room.set(full ? SUNNY[MOMENT[b]] : { b, m: null, d: 'spring' }); room.S.end = 'arrive'; room.S.edge = 1; room.S.own = room.S.room = 0; room.S.mine = false; room.S.to = room.S.yaw = 0; room.start(); if (p > 1.4) room.P.fine(room.arr()); if (p > 2) reel(`${b}_out`, cv)?.load(); } }
@@ -377,7 +378,7 @@ if (world) {
       // the light of that hour is not here yet: from outside, the scene before stays; inside, it comes little by little once it is here
       if (wanted && on !== 'rm') { room.show(); wait ||= performance.now(); return true; } if (on !== 'rm') room.now(); if (y < 1 || x > .5) room.P.fine(room.dusk()); room.draw(); if (room.S.drawn) { layer('rm'); const k = `${b}_spring_`, e = room.S.edge, h = hue(room.S.now); tint(mixed(h, hue(k + (eve ? DUSK : ARRIVE[b])), e), top0); } { const o = reel(`${b}_out`, cv); o?.load(true); if (x > .3) o?.prime(); night(); under(); } return !room.S.drawn || wanted;
     } else if (!full) {
-      const nr = `${b}_near`; night(); if (cv.lens) cv.lens.lean = far() ? 0 : -.5 * ease(clamp((p - V) / (NEAR - V), 0, 1)); if (p < V) { if (p > P2 + .3) { reel(nr, cv)?.load(true); if (p > P3 - .1) reel(nr, cv)?.prime(); } under(); return film(`${b}_out`, x => part(`${b}_out`, (x - P2) / T.out)); }
+      const nr = `${b}_near`; if (p > .15) night(); if (cv.lens) cv.lens.lean = far() ? 0 : -.5 * ease(clamp((p - V) / (NEAR - V), 0, 1)); if (p < V) { if (p > P2 + .3) { reel(nr, cv)?.load(true); if (p > P3 + .02) reel(nr, cv)?.prime(); } under(); return film(`${b}_out`, x => part(`${b}_out`, (x - P2) / T.out)); }
       if (p < NEAR) return film(nr, x => even(nr, (x - V) / (NEAR - V)));
       const i = $$('img', box), ready = box.ready === box.dataset.b && i.every(q => q.complete && q.naturalWidth); if (!ready && on === 'sq') { wait ||= performance.now(); return true; } if (ready) layer('lit'); else if (film(nr, () => 1)) return true;
       // the picture gets a little darker, the lights of the neighbours go out and only the free flats of this building keep theirs. A flat is open: the other lights go out and the whole picture gets darker, evenly; both let go before the camera moves again
@@ -398,7 +399,7 @@ if (world) {
       if (Math.abs(s - pos) < .00012 && Math.abs(vel) < .003) { pos = s; vel = 0; }
     }
     const p = pos, v = Math.abs(s - goal) / Math.max(8, dt) * 1e3; if (Math.abs(p - old) > 1e-5) dirn = p > old ? 1 : -1; if (Math.abs(s - goal) > 1e-5) hush = 0; else hush += dt; pushed += (v - pushed) * (1 - Math.exp(-dt / 90)); quiet = hush > 400 ? 1 : ease(clamp(1.15 - pushed / .5, 0, 1)); goal = s; step = dt; let q = p;
-    if (Math.abs(vel) > .04) rolling = n; pace(dt, p !== old); if (calm) for (const [x, y] of [[0, P1], [P2, P3], [P4, P5]]) if (p > x && p < y) q = p < (x + y) / 2 ? x : y;   // no camera travel for those who ask for less motion
+    if (Math.abs(vel) > .04) rolling = n; pace(dt, p !== old); if (calm) for (const [x, y] of full ? [[0, P1], [P2, P3], [P4, P5]] : [[0, P3], [V, NEAR]]) if (p > x && p < y) q = p < (x + y) / 2 ? x : y;   // no camera travel for those who ask for less motion
     if (calm) { goal = q; const keep = pos; pos = q; const more = scene(q); pos = keep; if (more) kick(); return; }
     const more = scene(q); if (p !== s || more) kick();
   }; let was = 0, vel = 0, goal = 0, dirn = 1, hush = 0, pushed = 0, quiet = 1, brake = 1, step = 16, slow = [], lag = 0; const W = 17;
@@ -419,19 +420,18 @@ if (world) {
   };
   stage.addEventListener('flat', e => { openTo = e.detail ? 1 : 0; stage.classList.toggle('flat', !!e.detail); kick(); });
   // the visitor uses the room while the camera has only just come in: the page goes on a little, to where the room is all theirs
-  uiB.addEventListener('mine', () => { const x = at() - P1; if (x < .5 && x > -.6) go(P1 + .5); });
+  if (full) uiB.addEventListener('mine', () => { const x = at() - P1; if (x < .5 && x > -.6) go(P1 + .5); });
   addEventListener('scroll', kick, { passive: true }); reshape(cv); addEventListener('resize', () => { size(); slideSafe(); reshape(cv); if (Reel.on) Reel.on.shown = -1; kick(); }); const slideSafe = () => box && slide(); size(); kick();
-  const warm = () => reel(`${b}_in`, cv)?.load(); document.readyState === 'complete' ? setTimeout(warm, 600) : addEventListener('load', () => setTimeout(warm, 600)); for (const e of ['pointermove', 'touchstart', 'scroll']) addEventListener(e, () => { reel(`${b}_in`, cv)?.load(true); if (!keen) { keen = true; ahead(); } }, { once: true, passive: true });
+  if (!full) tint(shade(`${b}_out`, 0), VEIL); const warm = () => reel(first(), cv)?.load(); document.readyState === 'complete' ? setTimeout(warm, 600) : addEventListener('load', () => setTimeout(warm, 600)); for (const e of ['pointermove', 'touchstart', 'scroll']) addEventListener(e, () => { reel(first(), cv)?.load(true); if (!keen) { keen = true; ahead(); } }, { once: true, passive: true });
   $$('[data-enter]', stage).forEach(q => q.onclick = e => { e.preventDefault(); travel(P1 + .45, 5200); });
   // a click plays the walk at walking pace; any touch of the wheel or finger takes over
   function travel(to, ms) { if (calm) return go(to, false); const y0 = at(), t0 = performance.now(), my = ++run; const step = n => { if (my !== run) return; const t = Math.min(1, (n - t0) / ms); scrollTo({ top: world.offsetTop + (y0 + (to - y0) * ease(t)) * vh(), behavior: 'instant' }); if (t < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); } let run = 0; for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) addEventListener(e, () => run++, { passive: true });
-  if (!full) $$('a[href="#planos"]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); travel(PICK, 7500); }));
+  if (!full) $$('a[href="#planos"]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); travel(PICK, 6500); }));
   if (full) {
-    const flats = to => { const w = $('#want'); if (to) { w.elements.b.value = to; w.dispatchEvent(new Event('change')); } travel(P3 + T.lit * .4, 5600); };
-    $('[data-flats]', uiB).onclick = () => { const k = room.S.b; b = k; flats(k); }; $$('a[href$="#disponibilidad"]').forEach(a => a.addEventListener('click', e => { if (a.pathname !== location.pathname) return; e.preventDefault(); if (uiA.contains(a) && !calm && REELS.lift) return short(); travel(P3 + T.lit * .4, at() > P2 - .5 ? 2600 : 8000); }));
+    $$('a[href$="#disponibilidad"]').forEach(a => a.addEventListener('click', e => { if (a.pathname !== location.pathname) return; e.preventDefault(); if (uiA.contains(a) && !calm && REELS.lift) return short(); travel(P3 + T.lit * .4, at() > P2 - .5 ? 2600 : 8000); }));
     drag(box, d => { panTo = pan = clamp(pan + d / Math.max(.3, hold), -room16(), room16()); kick(); }, v => { panTo = clamp(pan + v * 220, -room16(), room16()); kick(); }); world.addEventListener('look', e => { const k = { levante: 1, mediodia: 0, poniente: -1 }[e.detail]; panTo = clamp(k * box.offsetWidth * .305, -room16(), room16()); kick(); });
   }
-  uiB.addEventListener('click', e => { const t = e.target.closest('[data-m]'), t0 = performance.now(); if (!t || at() >= P1 && pos >= P1) return; e.stopPropagation(); go(P1 + .3); const w = () => { if (at() >= P1 && pos >= P1) t.click(); else if (performance.now() - t0 < 2500) requestAnimationFrame(w); }; w(); }, true);
+  if (full) uiB.addEventListener('click', e => { const t = e.target.closest('[data-m]'), t0 = performance.now(); if (!t || at() >= P1 && pos >= P1) return; e.stopPropagation(); go(P1 + .3); const w = () => { if (at() >= P1 && pos >= P1) t.click(); else if (performance.now() - t0 < 2500) requestAnimationFrame(w); }; w(); }, true);
   world.style.setProperty('--p5', P5); world.style.setProperty('--p3', P3); world.walk = { P1, P2, P3, P4, P5, V, NEAR, FIN, PICK, go, get reel() { return Reel.on; }, get pos() { return pos; }, end };
 }
 
